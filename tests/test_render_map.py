@@ -272,14 +272,14 @@ class RenderMapTests(unittest.TestCase):
             targets = {name: root / name for name in renderer.OUTPUT_NAMES}
             artifacts = {name: f"new {name}" for name in targets}
             original_stage = renderer._stage_file
-            original_copy = renderer.shutil.copyfileobj
+            original_copy = renderer._copy_file_data
             staged_modes = []
 
-            def stage_with_distinctive_mode(output_dir, content):
-                path = original_stage(output_dir, content)
+            def stage_with_distinctive_mode(output_dir, content, staged, name):
+                original_stage(output_dir, content, staged, name)
+                path = staged[name]
                 path.chmod(0o640)
                 staged_modes.append(stat.S_IMODE(path.stat().st_mode))
-                return path
 
             def copy_with_source_permissions(origin, destination):
                 if hasattr(renderer.os, "fchmod"):
@@ -292,7 +292,7 @@ class RenderMapTests(unittest.TestCase):
             with (
                 mock.patch.object(renderer.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
                 mock.patch.object(renderer, "_stage_file", side_effect=stage_with_distinctive_mode),
-                mock.patch.object(renderer.shutil, "copyfileobj", side_effect=copy_with_source_permissions),
+                mock.patch.object(renderer, "_copy_file_data", side_effect=copy_with_source_permissions),
             ):
                 renderer._write_outputs(root, targets, artifacts, False)
             self.assertEqual({name: path.read_text() for name, path in targets.items()}, artifacts)
@@ -318,13 +318,13 @@ class RenderMapTests(unittest.TestCase):
             original_copy = renderer._copy_exclusive
             calls = 0
 
-            def fail_second_install(source, target):
+            def fail_second_install(source, target, installed=None):
                 nonlocal calls
                 if source.name.startswith(".untangle-stage-"):
                     calls += 1
                     if calls == 2:
                         raise OSError(errno.EIO, "copy fixture failure")
-                return original_copy(source, target)
+                return original_copy(source, target, installed)
 
             with (
                 mock.patch.object(renderer.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
@@ -417,10 +417,10 @@ class RenderMapTests(unittest.TestCase):
             source.write_bytes(b"original")
 
             def short_write(origin, destination):
-                destination.write(b"partial")
+                destination.write(origin.read(4))
                 raise OSError(errno.ENOSPC, "full fixture")
 
-            with mock.patch.object(renderer.shutil, "copyfileobj", side_effect=short_write), self.assertRaises(OSError):
+            with mock.patch.object(renderer, "_copy_file_data", side_effect=short_write), self.assertRaises(OSError):
                 renderer._copy_exclusive(source, target)
             self.assertFalse(target.exists())
             self.assertEqual(source.read_bytes(), b"original")

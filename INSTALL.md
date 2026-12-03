@@ -189,13 +189,15 @@ If your host supports Agent Skills, start with the small read-only audit above.
 Maintainers testing a host can follow the
 [native host check procedure](MAINTAINING.md#native-host-checks).
 
-## If an audit is interrupted
+## If a run is interrupted
 
-Preserve any logs, evidence manifests, and generated maps. Confirm that the
-source files still match the recorded revision, then ask the agent to resume
-from its last completed step. If a valid manifest already exists, it can render
-the map without repeating discovery. Review any helper the agent wrote before
-running it. See [support](SUPPORT.md) if the same step keeps failing.
+Preserve the evidence manifest, logs, and generated maps. A valid audit manifest
+can render the map without repeating discovery. If refactoring was underway,
+keep the checkpoint and the recovery record beside the manifest. Ask the agent
+to compare the recorded state with the current checkout before resuming or
+rolling back, especially if someone else edited the same files. Review any
+helper the agent wrote before running it. See [support](SUPPORT.md) if the same
+step keeps failing.
 
 ## Update or remove
 

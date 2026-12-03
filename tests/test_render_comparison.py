@@ -272,9 +272,8 @@ def panel_routes(panel: ET.Element) -> dict[tuple[str, str], ET.Element]:
         if group.get("class") == "diagram-file"
     }
     return {
-        (edge.get("data-feature-index", ""), file_names[edge.get("data-file-group-index")]): edge
-        for edge in panel.iter(f"{{{SVG_NS}}}path")
-        if edge.get("class") == "edge"
+        (wire.get("data-feature-index", ""), file_names[wire.get("data-file-group-index")]): wire.find(f"{{{SVG_NS}}}path")
+        for wire in elements_by_class(panel, "g", "diagram-wire")
     }
 
 
