@@ -87,7 +87,7 @@ def source_revision(snapshot_root: Path, paths: list[Path]) -> str:
     return f"sha256:{digest.hexdigest()}"
 
 
-def verify_locations(manifest: dict, snapshot_roots: dict[str, Path]) -> dict[str, str]:
+def verify_source_inventory(manifest: dict, snapshot_roots: dict[str, Path]) -> dict[str, str]:
     revisions = {}
     for snapshot_name, snapshot_root in snapshot_roots.items():
         snapshot = manifest[snapshot_name]
@@ -99,26 +99,6 @@ def verify_locations(manifest: dict, snapshot_roots: dict[str, Path]) -> dict[st
         if snapshot["revision"] != actual_revision:
             fail(f"{snapshot_name}.revision is stale; expected {actual_revision}")
         revisions[snapshot_name] = actual_revision
-
-        for edge in snapshot["edges"]:
-            for evidence in edge["evidence"]:
-                source = snapshot_root / evidence["path"]
-                lines = source.read_text(encoding="utf-8").splitlines()
-                line = evidence["line"]
-                if line > len(lines) or not lines[line - 1].strip():
-                    fail(
-                        f"{snapshot_name} evidence points outside source or at a blank line: "
-                        f"{evidence['path']}:{line}"
-                    )
-
-    baseline_root = snapshot_roots["before"]
-    for knot in manifest["knots"]:
-        for location in knot["locations"]:
-            source = baseline_root / location["path"]
-            lines = source.read_text(encoding="utf-8").splitlines()
-            line = location["line"]
-            if line > len(lines) or not lines[line - 1].strip():
-                fail(f"Knot #{knot['id']} location is outside source or blank: {location}")
 
     return revisions
 
@@ -155,7 +135,14 @@ def verify_storage_ownership(snapshot_roots: dict[str, Path]) -> None:
         fail("after storage must own both JSON encoding and decoding")
 
 
-def verify_comparison(manifest: dict, snapshot_roots: dict[str, Path]) -> None:
+def verify_comparison(manifest: dict, snapshot_roots: dict[str, Path], *, renderer=None) -> None:
+    if renderer is None:
+        renderer = load_renderer()
+    try:
+        renderer.verify_source_references(manifest, snapshot_roots)
+    except renderer.InputError as error:
+        fail(f"{error.context}: {error}")
+
     expectations = {
         1: {
             "identities": (
@@ -242,19 +229,6 @@ def verify_comparison(manifest: dict, snapshot_roots: dict[str, Path]) -> None:
             expected_intermediates = expected["before_intermediates"] if phase == "before" else tuple(() for _ in paths)
             if intermediates != expected_intermediates:
                 fail(f"knot #{knot_id} comparison {phase} has unexpected intermediate owners")
-            for snippet in snippets:
-                source_lines = (
-                    (snapshot_roots[phase] / snippet["path"])
-                    .read_text(encoding="utf-8")
-                    .splitlines()
-                )
-                excerpt = snippet["code"].splitlines()
-                start = snippet["line"] - 1
-                if source_lines[start : start + len(excerpt)] != excerpt:
-                    fail(
-                        f"knot #{knot_id} comparison excerpt does not match {phase} "
-                        f"source at {snippet['path']}:{snippet['line']}"
-                    )
             for relative_path, marker in expected["markers"][phase]:
                 if not any(
                     snippet["path"] == relative_path and marker in snippet["code"]
@@ -479,10 +453,10 @@ def run_checks(args: argparse.Namespace) -> dict:
             "before": FIXTURE / "before",
             "after": FIXTURE / "after",
         }
-        stage = "source inventory and evidence references"
-        source_revisions = verify_locations(raw_manifest, snapshot_roots)
-        stage = "before/after comparison source excerpts"
-        verify_comparison(manifest, snapshot_roots)
+        stage = "source inventory"
+        source_revisions = verify_source_inventory(raw_manifest, snapshot_roots)
+        stage = "source references and before/after comparisons"
+        verify_comparison(manifest, snapshot_roots, renderer=renderer)
         stage = "feature wiring and ownership checks"
         feature_file_pairs_checked = verify_wiring(manifest)
         verify_storage_ownership(snapshot_roots)

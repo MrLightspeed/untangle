@@ -14,8 +14,8 @@ description:
 Map how features connect to files and identify code that is difficult to change
 or test. Deliver an HTML wiring map with source evidence before editing. For an
 authorized refactor, preserve behavior, work on a new local branch, and verify
-each correction. Finish with one comparison image showing the actual before
-state on the left and actual after state on the right.
+each correction. Finish with one comparison image showing the observed baseline
+on the left and, after authorized work, the observed final state on the right.
 
 ## Scope and modes
 
@@ -149,6 +149,14 @@ required evidence and views; see
    Include prerequisite test edits in the checkpoint policy so rollback has a
    defined boundary. Use a local commit or recoverable file/patch snapshots; a
    textual plan is not a rollback checkpoint.
+
+   Before editing, record the target worktree and branch, last verified revision
+   (including any dirty inputs) and checkpoint location, active knot ID,
+   task-owned paths and their identities, and pending checks. Keep this record
+   beside the evidence manifest. Update it when the edit is ready to check with
+   the identities of the saved edits and what remains to run. Record check
+   results and any rollback before moving to the next knot.
+
 4. Apply one cohesive transformation: consolidate an actually shared rule, move
    policy to its real owner, separate representation from callers, remove a
    proven obsolete path, or inline a wrapper with no remaining role. Reduce
@@ -175,6 +183,15 @@ required evidence and views; see
    accepted actionable knots in scope. A blocked or rolled-back knot remains
    visible; it is never counted as fixed.
 
+If interrupted, compare the recorded worktree, branch, revision, and path
+identities with the live checkout before editing or restoring anything. When the
+edit was ready to check and its inputs still match, resume pending checks. If
+editing was interrupted, inspect the changes against the checkpoint, then finish
+or roll back only edits you can attribute to the task. Preserve concurrent
+changes and report any overlap you cannot reconcile safely. Reuse recorded
+checks only for inputs that still match, and continue from the last verified
+state without repeating unaffected discovery.
+
 Complete applicable repository gates once at final readiness, reusing passing
 evidence for the unchanged final state. Check the complete task diff for lost
 contracts and accidental unrelated changes. Do not restart a full investigation
@@ -189,17 +206,21 @@ proof/authority blocker. Do not promise a repository is free of all complexity.
   numbers and make actual added or removed routes visible. Keep unchanged
   connections in view. Place each numbered knot's close-up and explanation below
   the main diagram so readers can connect the detail to the whole map.
-- Preserve the original baseline and fill `after` from the final observed code,
-  including partial completion, rollback, or no change. Keep feature IDs,
+- Preserve the original baseline. In read-only mode, keep `after: null` and show
+  the right panel as not performed. For authorized work, fill `after` from the
+  observed final code, including partial completion or rollback. If an observed
+  final state matches the baseline, report it as unchanged. Keep feature IDs,
   colors, ordering, scope, and grouping comparable across both panels. A useful
   abstraction may add a file or wire; fewer wires are not the success criterion.
 - Explain each changed knot with matched source excerpts from both revisions:
   what responsibility moved, why the new owner helps, and which observable
   behavior the checks preserve. Add its `comparison` record as described in
   [map-contract.md](references/map-contract.md). Use exact paths and first-line
-  numbers, keep excerpts short, and verify them against their source snapshots.
-  A different badge color or a tidier wire layout does not explain a change.
-  State when the feature/file connections stayed the same. Never invent an after
+  numbers and keep excerpts short. When the two source snapshots are available
+  as directories, pass `--before-root` and `--after-root` to the renderer to
+  check the citations. Otherwise verify them against their recorded revisions. A
+  different badge color or a tidier wire layout does not explain a change. State
+  when the feature/file connections stayed the same. Never invent an after
   excerpt for a read-only audit or present a proposal as completed work. Include
   paired `paths` for the affected source boundaries: label the actual sender,
   receiver, and data passed between them, with both endpoints bound to source
@@ -217,9 +238,7 @@ proof/authority blocker. Do not promise a repository is free of all complexity.
   shows up to three supplied change explanations and discloses that limit; the
   HTML retains every explanation and the full wiring context.
 - Report the local branch, resolved and unresolved knots, verified commands,
-  rollback outcomes, scope/coverage limits, and links to the HTML and image. In
-  read-only mode, show the same observed graph on both sides only if clearly
-  labeled unchanged; otherwise keep the right panel labeled not performed. Do
+  rollback outcomes, scope/coverage limits, and links to the HTML and image. Do
   not present proposed rewiring as completed work. Never claim success when
   required checks were skipped, blocked, or failed.
 

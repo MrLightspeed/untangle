@@ -108,9 +108,10 @@ simpler diagram cannot establish a defect or preserved behavior.
 | `map.json`       | Validated source locations, coverage limits, knots, and verification notes used by the renderer.   |
 | `comparison.png` | Optional browser capture of the SVG comparison.                                                    |
 
-The renderer checks the manifest's structure and references. It does not inspect
-a repository or prove the agent's findings. Coverage limits and unresolved paths
-stay visible in the map.
+The renderer checks the manifest's structure. If you supply a source directory
+for either snapshot, it also checks cited lines and matches excerpts against the
+files in that directory. The agent still has to trace the connections and
+substantiate each finding.
 
 From a checkout of this repository, generate the full example map.
 
@@ -121,7 +122,7 @@ python skills/untangle/scripts/render_map.py examples/evidence.json --output-dir
 Validate evidence or preview the output paths without writing files:
 
 ```sh
-python skills/untangle/scripts/render_map.py examples/evidence.json --check --json
+python skills/untangle/scripts/render_map.py examples/evidence.json --check --before-root examples/checkout/before --after-root examples/checkout/after --json
 python skills/untangle/scripts/render_map.py examples/evidence.json --output-dir work/example-preview --dry-run --json
 ```
 
