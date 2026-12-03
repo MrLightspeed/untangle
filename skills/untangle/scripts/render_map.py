@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import sys
 import tempfile
@@ -597,19 +598,38 @@ def _marker_span(knot_ids: set[int], large: bool) -> int:
     return min(3, len(knot_ids)) * (36 if large else 29) - 2 if knot_ids else 0
 
 
-def _svg_knot_markers(knot_ids: set[int], knots: dict[int, dict[str, Any]], after: bool, x: float, y: float, large: bool = False) -> str:
+def _svg_knot_markers(
+    knot_ids: set[int], knots: dict[int, dict[str, Any]], after: bool, paths: set[str],
+    x: float, y: float, large: bool = False,
+) -> str:
     if not knot_ids:
         return ""
     priority = {"high": 0, "medium": 1, "low": 2}
     ordered = sorted(knot_ids, key=lambda knot_id: (priority[knots[knot_id]["severity"]], knot_id))
     visible = ordered[:2]
     details = []
-    for knot_id in ordered:
+    for knot_id in visible:
         knot = knots[knot_id]
-        locations = ", ".join(f'{loc["path"]}:{loc["line"]}' for loc in knot["locations"])
+        phase = "after" if after else "before"
+        snippets = knot["comparison"][phase]["snippets"] if "comparison" in knot else []
+        anchors = {}
+        for origin, locations in (("after" if after else "baseline", snippets), ("baseline", knot["locations"])):
+            for loc in locations:
+                if loc["path"] in paths:
+                    anchors.setdefault((loc["path"], loc["line"]), origin)
+        locations = [
+            f'{origin} {_file_label(path, 64)}:{_truncate(str(line), 12)}'
+            for (path, line), origin in list(anchors.items())[:2]
+        ]
+        if len(anchors) > 2:
+            locations.append(f"+{len(anchors) - 2} more locations")
         state = knot["status"] if after else "baseline knot"
-        details.append(f'#{knot_id} {knot["title"]} · {state} · baseline {locations}')
-    tooltip = "; ".join(details)
+        detail = f'#{_truncate(str(knot_id), 16)} {_truncate(knot["title"], 72)} · {state}'
+        details.append(" · ".join([detail, ", ".join(locations)]) if locations else detail)
+    remainder = len(ordered) - len(visible)
+    if remainder:
+        details.append(f"+{remainder} more knots")
+    tooltip = "\n".join(details)
     result = [f'<g class="svg-knot-badge" data-knot-ids="{" ".join(str(knot_id) for knot_id in ordered)}">',
               f'<title>{_escape(tooltip)}</title>']
     cursor = x
@@ -625,8 +645,7 @@ def _svg_knot_markers(knot_ids: set[int], knots: dict[int, dict[str, Any]], afte
         result.append(f'<rect x="{cursor:.1f}" y="{y - badge_height / 2:.1f}" width="{badge_width}" height="{badge_height}" rx="4" fill="{fill}"/>')
         result.append(_svg_text(cursor + badge_width / 2, y + baseline, identifier, font_size, "#ffffff", "700", 'text-anchor="middle"'))
         cursor += step
-    if len(ordered) > len(visible):
-        remainder = len(ordered) - len(visible)
+    if remainder:
         result.append(f'<rect x="{cursor:.1f}" y="{y - badge_height / 2:.1f}" width="{badge_width}" height="{badge_height}" rx="4" fill="#536174"/>')
         result.append(_svg_text(cursor + badge_width / 2, y + baseline, f"+{remainder}", font_size, "#ffffff", "700", 'text-anchor="middle"'))
     result.append("</g>")
@@ -675,18 +694,21 @@ def _render_panel(
     all_group_ys = _positions(len(file_groups), graph_top, graph_bottom)
     group_y = {index: y for index, y in enumerate(all_group_ys)}
     group_for_file = {path: index for index, group in enumerate(file_groups) for path in group["members"]}
+    after = title.lower().startswith("after")
+    phase = "after" if after else "before"
     knot_lookup = {knot["id"]: knot for knot in data["knots"]}
     knot_file_ids: dict[int, set[int]] = defaultdict(set)
     knot_feature_fallbacks: dict[int, set[int]] = defaultdict(set)
+    absent_paths: set[str] = set()
     for knot in data["knots"]:
         affected_paths = {location["path"] for location in knot["locations"]}
         if "comparison" in knot:
-            phase = "after" if title.lower().startswith("after") else "before"
             affected_paths.update(snippet["path"] for snippet in knot["comparison"][phase]["snippets"])
         for path in affected_paths:
             if path in active_files:
                 knot_file_ids[group_for_file[path]].add(knot["id"])
             else:
+                absent_paths.add(path)
                 for feature_id in knot["features"]:
                     knot_feature_fallbacks[feature_lookup[feature_id]].add(knot["id"])
 
@@ -697,7 +719,7 @@ def _render_panel(
     pair_counts: dict[tuple[int, int], int] = defaultdict(int)
     for edge in snapshot["edges"]:
         pair_counts[(feature_lookup[edge["feature"]], group_for_file[edge["file"]])] += 1
-    other = data["after"] if title.lower().startswith("before") else data["before"]
+    other = data["before"] if after else data["after"]
     other_pairs = {(edge["feature"], edge["file"]) for edge in other["edges"]} if other is not None else None
     changed_pairs = set() if other_pairs is None else {
         (feature_lookup[edge["feature"]], group_for_file[edge["file"]])
@@ -714,12 +736,13 @@ def _render_panel(
         stroke_width = (3 if changed else 1.4) + min(1.8, (count - 1) * 0.24)
         change_style = 'stroke-dasharray="8 4"' if changed else ""
         parts.append(
-            f'<path class="edge" data-feature-index="{feature_index}" data-file-group-index="{group_index}" '
-            f'data-edge-count="{count}" d="M {start_x} {fy:.1f} C {curve_x:.1f} {fy:.1f}, {curve_x:.1f} {gy:.1f}, {end_x} {gy:.1f}" '
+            f'<g class="diagram-wire" data-feature-index="{feature_index}" data-file-group-index="{group_index}" data-edge-count="{count}">'
+            f'<path class="edge" d="M {start_x} {fy:.1f} C {curve_x:.1f} {fy:.1f}, {curve_x:.1f} {gy:.1f}, {end_x} {gy:.1f}" '
             f'fill="none" stroke="{color}" stroke-width="{stroke_width:.1f}" stroke-opacity="0.85" {change_style}/>'
         )
         if count > 1:
             parts.append(_svg_text(curve_x, (fy + gy) / 2 - 3, f"x{count}", 9, color, "700", 'text-anchor="middle"'))
+        parts.append("</g>")
 
     if not snapshot["edges"]:
         parts.append(_svg_text(x + width / 2, 430, "No observed feature/file pairs supplied", 12, "#7f8da0", "500", 'text-anchor="middle"'))
@@ -747,7 +770,9 @@ def _render_panel(
         parts.append("</g>")
         if knot_feature_fallbacks[feature_index]:
             marker_x = feature_x + feature_w - _marker_span(knot_feature_fallbacks[feature_index], readable) - 4
-            parts.append(_svg_knot_markers(knot_feature_fallbacks[feature_index], knot_lookup, title.lower().startswith("after"), marker_x, y, readable))
+            parts.append(_svg_knot_markers(
+                knot_feature_fallbacks[feature_index], knot_lookup, after, absent_paths, marker_x, y, readable,
+            ))
 
     for group_index in visible_group_ids:
         group = file_groups[group_index]
@@ -769,7 +794,9 @@ def _render_panel(
         parts.append(_svg_text(file_x + 8, y + (6 if readable else 3.5), label, 17 if readable else 9.5, "#cfdae7", "500"))
         parts.append("</g>")
         if knot_file_ids[group_index]:
-            parts.append(_svg_knot_markers(knot_file_ids[group_index], knot_lookup, title.lower().startswith("after"), file_x + file_w - marker_width - 4, y, readable))
+            parts.append(_svg_knot_markers(
+                knot_file_ids[group_index], knot_lookup, after, set(members), file_x + file_w - marker_width - 4, y, readable,
+            ))
 
     if len(set(path for group in file_groups for path in group["members"])) > 18:
         parts.append(_svg_text(x + 18, 645, "Folder nodes group files; counts belong to this snapshot.", 9, "#8d9db1"))
@@ -1474,7 +1501,7 @@ code{{font:12px/1.45 Consolas,'Courier New',monospace;color:#d6e6f5;overflow-wra
 </header>
 <section class="toolbar" aria-label="Map controls">
 <div class="search-box"><label for="map-search">Search knots, exact edges and source evidence</label><input type="search" id="map-search" placeholder="Feature, path, line, evidence note, knot…" autocomplete="off"><div id="result-count" class="result-count" aria-live="polite">{edge_count} edge records · {evidence_count} evidence records; totals stay unfiltered.</div></div>
-<details class="control"><summary>Filter features</summary><div class="feature-filters">{_feature_filter_html(data["features"])}</div><p class="filter-help">Selection dims wiring and filters exact edge records. It does not change the reported totals.</p></details>
+<details class="control"><summary>Filter features</summary><div class="feature-filters">{_feature_filter_html(data["features"])}</div><p class="filter-help">Hide a feature's wiring and exact edge records in both snapshots. Each snapshot dims files with no visible connection. Totals stay unfiltered.</p></details>
 </section>
 <h2>Before and after wiring</h2>
 <figure aria-labelledby="diagram-caption"><figcaption id="diagram-caption">Before on the left · after on the right. Colored wires show supplied feature/file pairs. Dashed routes contain feature/file connections present in that snapshot only; grouped routes may also contain retained connections. Numbered badges connect affected files to the knot explanations below; red marks unresolved knots and green marks fixed knots in the after view. Baseline badges remain red to show the earlier unresolved state. Green is supplied fixed status: an after snapshot, passing build, and passing tests or an explicit no-tests record. The renderer does not run the checks. { _escape(grouping_note) }</figcaption><div class="diagram-scroll">{svg}</div></figure>
@@ -1507,9 +1534,11 @@ code{{font:12px/1.45 Consolas,'Courier New',monospace;color:#d6e6f5;overflow-wra
   const changeById = new Map(changeRows.map(row => [row.dataset.knotId, row]));
   const fileRows = Array.from(document.querySelectorAll('.file-record'));
   const fileInventory = document.getElementById('file-inventory');
-  const wires = Array.from(document.querySelectorAll('svg .edge[data-feature-index]'));
-  const featureNodes = Array.from(document.querySelectorAll('svg .diagram-feature[data-feature-index]'));
-  const fileNodes = Array.from(document.querySelectorAll('svg .diagram-file[data-file-group-index]'));
+  const snapshotPanels = Array.from(document.querySelectorAll('svg .snapshot-panel'), panel => ({{
+    wires: panel.querySelectorAll('.diagram-wire'),
+    featureNodes: panel.querySelectorAll('.diagram-feature'),
+    fileNodes: panel.querySelectorAll('.diagram-file'),
+  }}));
   const knotBadges = Array.from(document.querySelectorAll('svg .svg-knot-badge[data-knot-ids]'));
 
   function applyFilters() {{
@@ -1545,17 +1574,19 @@ code{{font:12px/1.45 Consolas,'Courier New',monospace;color:#d6e6f5;overflow-wra
     for (const badge of knotBadges) {{
       badge.classList.toggle('selected-knot', Boolean(selectedKnotId) && badge.dataset.knotIds.split(' ').includes(selectedKnotId));
     }}
-    const connectedGroups = new Set();
-    for (const wire of wires) {{
-      const visible = activeFeatures.has(wire.dataset.featureIndex);
-      wire.style.display = visible ? '' : 'none';
-      if (visible) connectedGroups.add(wire.dataset.fileGroupIndex);
-    }}
-    for (const node of featureNodes) {{
-      node.style.display = activeFeatures.has(node.dataset.featureIndex) ? '' : 'none';
-    }}
-    for (const node of fileNodes) {{
-      node.classList.toggle('is-dim', !connectedGroups.has(node.dataset.fileGroupIndex));
+    for (const {{wires, featureNodes, fileNodes}} of snapshotPanels) {{
+      const connectedGroups = new Set();
+      for (const wire of wires) {{
+        const visible = activeFeatures.has(wire.dataset.featureIndex);
+        wire.style.display = visible ? '' : 'none';
+        if (visible) connectedGroups.add(wire.dataset.fileGroupIndex);
+      }}
+      for (const node of featureNodes) {{
+        node.style.display = activeFeatures.has(node.dataset.featureIndex) ? '' : 'none';
+      }}
+      for (const node of fileNodes) {{
+        node.classList.toggle('is-dim', !connectedGroups.has(node.dataset.fileGroupIndex));
+      }}
     }}
     resultCount.textContent = `${{shownEdges}} of ${{edgeRows.length}} edge records, ${{shownFiles}} of ${{fileRows.length}} file records and ${{shownKnots}} of ${{knotRows.length}} knots shown. Reported totals remain unfiltered.`;
   }}
@@ -1635,6 +1666,167 @@ def _load_manifest(path: Path) -> dict[str, Any]:
             context=f"input file '{path}'",
             hint="Correct the named schema field, then retry the same command.",
         ) from exc
+
+
+def _source_component(path: Path, *, directory: bool) -> os.stat_result:
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or (
+        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    ):
+        raise SafetyError(f"symbolic links and reparse points are not allowed: {path}")
+    if directory and not stat.S_ISDIR(info.st_mode):
+        raise SafetyError(f"a source directory component is not a directory: {path}")
+    if not directory and not stat.S_ISREG(info.st_mode):
+        raise SafetyError("the source path is not a regular file")
+    return info
+
+
+def _windows_open_file_path(fd: int) -> Path:
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    get_path = ctypes.WinDLL("kernel32", use_last_error=True).GetFinalPathNameByHandleW
+    get_path.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+    get_path.restype = wintypes.DWORD
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = get_path(msvcrt.get_osfhandle(fd), buffer, len(buffer), 0)
+    if length == 0:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if length >= len(buffer):
+        raise SafetyError("the opened source path exceeds the Windows path limit")
+    return Path(buffer.value)
+
+
+def _normal_windows_path(path: Path) -> Path:
+    name = os.fspath(path)
+    if name.startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + name.removeprefix("\\\\?\\UNC\\"))
+    return Path(name.removeprefix("\\\\?\\"))
+
+
+def _open_source_fd(path: Path) -> int:
+    if os.name == "nt":
+        return os.open(path, os.O_RDONLY | os.O_BINARY)
+
+    # Open one component at a time to keep a concurrently substituted link
+    # from redirecting the read. Nonblocking open lets fstat reject a FIFO.
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent_fd = os.open(path.anchor, directory_flags)
+    try:
+        for part in path.parts[1:-1]:
+            next_fd = os.open(part, directory_flags, dir_fd=parent_fd)
+            os.close(parent_fd)
+            parent_fd = next_fd
+        return os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+    finally:
+        os.close(parent_fd)
+
+
+def _read_source_lines(root: Path, relative_path: str, needed: set[int]) -> dict[int, str]:
+    parts = relative_path.split("/")
+    if os.name == "nt" and any(os.path.isreserved(part) for part in parts):
+        raise SafetyError("the source path contains a reserved Windows name or stream")
+    path = root
+    for part in parts[:-1]:
+        path /= part
+        _source_component(path, directory=True)
+    path /= parts[-1]
+    expected = _source_component(path, directory=False)
+    fd = _open_source_fd(path)
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(expected, opened):
+            raise SafetyError("the source file changed while it was opened")
+        if os.name == "nt":
+            opened_path = _windows_open_file_path(fd)
+            if _normal_windows_path(opened_path) != _normal_windows_path(path):
+                raise SafetyError("the opened source file resolves to a different path")
+        lines = {}
+        last_line = max(needed)
+        with open(fd, "r", encoding="utf-8", closefd=False) as stream:
+            for number, line in enumerate(stream, 1):
+                if "\0" in line:
+                    raise InputError("the referenced source is not a UTF-8 text file")
+                if number in needed:
+                    lines[number] = line.removesuffix("\n")
+                if number == last_line:
+                    break
+    finally:
+        os.close(fd)
+    return lines
+
+
+def _excerpt_lines(text: str) -> list[str]:
+    return text.replace("\r\n", "\n").replace("\r", "\n").removesuffix("\n").split("\n")
+
+
+def verify_source_references(data: dict[str, Any], roots: dict[str, Path]) -> None:
+    """Check locations and verbatim excerpts in supplied roots for validated data."""
+    for phase, requested_root in roots.items():
+        snapshot = data[phase]
+        if snapshot is None:
+            raise InputError(
+                f"--{phase}-root requires an actual {phase} snapshot",
+                context=f"{phase} source root '{requested_root}'",
+                hint=f"Omit --{phase}-root when {phase} is null.",
+            )
+        root_context = f"{phase} source root '{requested_root}'"
+        root_hint = f"Use --{phase}-root with the directory for the recorded {phase} snapshot."
+        try:
+            root = Path(os.path.abspath(requested_root))
+            for path in reversed((root, *root.parents)):
+                _source_component(path, directory=True)
+        except SafetyError as exc:
+            raise SafetyError(str(exc), context=root_context, hint=root_hint) from exc
+        except OSError as exc:
+            raise FilesystemError(
+                f"cannot access the source root: {exc}", context=root_context, hint=root_hint
+            ) from exc
+
+        references: dict[str, list[tuple[str, int, list[str] | None]]] = defaultdict(list)
+        for index, edge in enumerate(snapshot["edges"]):
+            for record in edge["evidence"]:
+                references[record["path"]].append((f"edges[{index}] evidence", record["line"], None))
+        for knot in data["knots"]:
+            if phase == "before":
+                for location in knot["locations"]:
+                    references[location["path"]].append((f"knot #{knot['id']} location", location["line"], None))
+            if "comparison" in knot:
+                for snippet in knot["comparison"][phase]["snippets"]:
+                    references[snippet["path"]].append((
+                        f"knot #{knot['id']} comparison excerpt", snippet["line"], _excerpt_lines(snippet["code"])
+                    ))
+
+        for path, records in references.items():
+            first_label, first_line, _ = records[0]
+            context = f"{phase} {first_label} at {path}:{first_line}"
+            hint = f"Check the recorded path and line against the snapshot supplied with --{phase}-root."
+            needed = set()
+            for _, line, excerpt in records:
+                needed.update(range(line, line + (len(excerpt) if excerpt is not None else 1)))
+            try:
+                lines = _read_source_lines(root, path, needed)
+            except SafetyError as exc:
+                raise SafetyError(str(exc), context=context, hint=hint) from exc
+            except UnicodeDecodeError as exc:
+                raise InputError("the referenced source is not valid UTF-8", context=context, hint=hint) from exc
+            except InputError as exc:
+                raise InputError(str(exc), context=context, hint=hint) from exc
+            except OSError as exc:
+                raise FilesystemError(
+                    f"cannot read the referenced source: {exc.strerror}", context=context, hint=hint
+                ) from exc
+
+            for label, line, excerpt in records:
+                context = f"{phase} {label} at {path}:{line}"
+                if line not in lines:
+                    raise InputError("line is outside the source file", context=context, hint=hint)
+                if excerpt is None:
+                    if not lines[line].strip():
+                        raise InputError("line is blank", context=context, hint=hint)
+                elif [lines.get(line + offset) for offset in range(len(excerpt))] != excerpt:
+                    raise InputError("comparison excerpt does not match the source", context=context, hint=hint)
 
 
 def _output_dir_path(raw_dir: str) -> Path:
@@ -1736,28 +1928,59 @@ def _check_output_targets(output_dir: Path, input_path: Path, overwrite: bool) -
     return targets
 
 
-def _stage_file(output_dir: Path, content: str) -> Path:
-    fd, temp_name = tempfile.mkstemp(prefix=".untangle-stage-", suffix=".tmp", dir=output_dir)
-    path = Path(temp_name)
+@contextlib.contextmanager
+def _defer_sigint():
+    """Finish recording file ownership before delivering a pending SIGINT."""
+    previous = signal.getsignal(signal.SIGINT)
+    if previous is not signal.default_int_handler:
+        yield
+        return
+    pending = False
+
+    def remember_interrupt(_signum, _frame):
+        nonlocal pending
+        pending = True
+
     try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(content.encode("utf-8"))
-            stream.flush()
-            os.fsync(stream.fileno())
-    except BaseException:
-        try:
-            path.unlink(missing_ok=True)
-        finally:
-            raise
-    return path
+        signal.signal(signal.SIGINT, remember_interrupt)
+    except ValueError:  # Only the main thread can receive Python's SIGINT exception.
+        yield
+        return
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        if pending:
+            raise KeyboardInterrupt
+
+
+def _stage_file(output_dir: Path, content: str, staged: dict[str, Path], name: str) -> None:
+    stream = None
+    try:
+        with _defer_sigint():
+            stream = tempfile.NamedTemporaryFile(prefix=".untangle-stage-", suffix=".tmp", dir=output_dir, delete=False)
+            staged[name] = Path(stream.name)
+        stream.write(content.encode("utf-8"))
+        stream.flush()
+        os.fsync(stream.fileno())
+    finally:
+        if stream is not None:
+            stream.close()
+
+
+def _matches_file(path: Path, expected: os.stat_result) -> bool:
+    try:
+        current = path.lstat()
+    except OSError:
+        return False
+    return os.path.samestat(current, expected) and (current.st_size, current.st_mtime_ns) == (
+        expected.st_size, expected.st_mtime_ns
+    )
 
 
 def _safe_remove(path: Path, expected: os.stat_result) -> bool:
     try:
-        current = path.lstat()
-        if (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns) != (
-            expected.st_dev, expected.st_ino, expected.st_size, expected.st_mtime_ns
-        ):
+        if not _matches_file(path, expected):
             return False
         path.unlink()
         return True
@@ -1765,44 +1988,93 @@ def _safe_remove(path: Path, expected: os.stat_result) -> bool:
         return False
 
 
-def _copy_exclusive(source: Path, target: Path) -> os.stat_result:
+def _copy_file_data(origin, destination) -> None:
+    while block := origin.read(shutil.COPY_BUFSIZE):
+        remaining = memoryview(block)
+        while remaining:
+            written = destination.write(remaining)
+            if not written:
+                raise OSError(errno.EIO, "short write while copying an output")
+            remaining = remaining[written:]
+
+
+def _verified_copy_state(source: Path, target: Path, destination, *, complete: bool) -> os.stat_result | None:
+    expected = os.fstat(destination.fileno())
+    # An in-place edit can keep the inode, and may even keep the same size.
+    # Only claim the bytes at our write offset after comparing them to the source.
+    if expected.st_size != destination.tell():
+        return None
+    with source.open("rb") as origin, target.open("rb") as current:
+        if not os.path.samestat(os.fstat(current.fileno()), expected):
+            return None
+        remaining = expected.st_size
+        while remaining:
+            block = current.read(min(remaining, shutil.COPY_BUFSIZE))
+            if not block or origin.read(len(block)) != block:
+                return None
+            remaining -= len(block)
+        if complete and origin.read(1):
+            return None
+    return expected if _matches_file(target, expected) else None
+
+
+def _copy_exclusive(source: Path, target: Path, installed: dict[Path, os.stat_result] | None = None) -> os.stat_result:
     """Copy into a new name without replacing anything, including during recovery."""
-    identity = None
-    source_mode = None
+    if installed is None:
+        installed = {}
+    destination = None
+    verified = False
     try:
-        with target.open("xb") as destination:
-            identity = os.fstat(destination.fileno())
-            try:
-                with source.open("rb") as origin:
-                    source_mode = stat.S_IMODE(os.fstat(origin.fileno()).st_mode)
-                    if hasattr(os, "fchmod"):
-                        os.fchmod(destination.fileno(), source_mode)
-                    shutil.copyfileobj(origin, destination)
-                destination.flush()
-                os.fsync(destination.fileno())
-            finally:
-                identity = os.fstat(destination.fileno())
+        with _defer_sigint():
+            # On failure no buffered bytes may be flushed over a concurrent edit.
+            destination = target.open("xb", buffering=0)
+            reservation = os.fstat(destination.fileno())
+            if reservation.st_size:
+                raise FileExistsError(errno.EEXIST, "reserved output changed during creation", str(target))
+            installed[target] = reservation
+        with source.open("rb") as origin:
+            source_mode = stat.S_IMODE(os.fstat(origin.fileno()).st_mode)
+            if hasattr(os, "fchmod"):
+                os.fchmod(destination.fileno(), source_mode)
+            _copy_file_data(origin, destination)
+        identity = _verified_copy_state(source, target, destination, complete=True)
+        if identity is None:
+            raise FileExistsError(errno.EEXIST, "copied output changed while publishing", str(target))
+        installed[target] = identity
+        verified = True
+        os.fsync(destination.fileno())
+        destination.close()
         if not hasattr(os, "fchmod"):
+            if not _matches_file(target, installed[target]):
+                raise FileExistsError(errno.EEXIST, "copied output changed while publishing", str(target))
             os.chmod(target, source_mode)
-        return identity
+        return installed[target]
     except BaseException:
-        if identity is not None:
-            # The exclusive reservation belongs to this copy, even after a short write.
+        if not verified and destination is not None and not destination.closed and target in installed:
             with contextlib.suppress(OSError):
-                current = target.lstat()
-                if (current.st_dev, current.st_ino) == (identity.st_dev, identity.st_ino):
-                    target.unlink()
+                partial = _verified_copy_state(source, target, destination, complete=False)
+                if partial is None:
+                    del installed[target]
+                    print(f"render_map: preserved a changed copy at '{target}'", file=sys.stderr)
+                else:
+                    installed[target] = partial
+        if destination is not None:
+            with contextlib.suppress(OSError):
+                destination.close()
+        if target in installed:
+            _safe_remove(target, installed[target])
         raise
 
 
-def _publish_no_clobber(source: Path, target: Path) -> os.stat_result:
+def _publish_no_clobber(source: Path, target: Path, installed: dict[Path, os.stat_result]) -> None:
+    installed[target] = source.lstat()
     try:
         os.link(source, target)
     except OSError as exc:
         if exc.errno not in {errno.EPERM, errno.EACCES, errno.ENOSYS, errno.EOPNOTSUPP, errno.EXDEV, errno.EINVAL}:
             raise
-        return _copy_exclusive(source, target)
-    return target.lstat()
+        del installed[target]
+        _copy_exclusive(source, target, installed)
 
 
 def _restore_backup(backup: Path, target: Path) -> None:
@@ -1817,10 +2089,7 @@ def _restore_backup(backup: Path, target: Path) -> None:
             raise
         identity = _copy_exclusive(backup, target)
         try:
-            current = target.lstat()
-            if (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns) != (
-                identity.st_dev, identity.st_ino, identity.st_size, identity.st_mtime_ns
-            ):
+            if not _matches_file(target, identity):
                 raise FileExistsError(errno.EEXIST, "recovery target changed while restoring", str(target))
             shutil.copystat(backup, target)
         except BaseException:
@@ -1831,32 +2100,37 @@ def _restore_backup(backup: Path, target: Path) -> None:
 
 def _write_outputs(output_dir: Path, targets: dict[str, Path], artifacts: dict[str, str], overwrite: bool) -> None:
     staged: dict[str, Path] = {}
-    backups: dict[str, Path] = {}
-    installed: dict[str, os.stat_result] = {}
+    backups: dict[str, tuple[Path, os.stat_result, os.stat_result]] = {}
+    installed: dict[Path, os.stat_result] = {}
     try:
         for name in OUTPUT_NAMES:
-            staged[name] = _stage_file(output_dir, artifacts[name])
+            _stage_file(output_dir, artifacts[name], staged, name)
         if overwrite:
             for name in OUTPUT_NAMES:
                 target = targets[name]
-                if not os.path.lexists(target):
+                try:
+                    original = target.lstat()
+                except FileNotFoundError:
                     continue
-                fd, backup_name = tempfile.mkstemp(prefix=f".untangle-backup-{name}-", suffix=".tmp", dir=output_dir)
-                os.close(fd)
-                backup = Path(backup_name)
-                backup.unlink()
+                with _defer_sigint():
+                    with tempfile.NamedTemporaryFile(
+                        prefix=f".untangle-backup-{name}-", suffix=".tmp", dir=output_dir, delete=False
+                    ) as reservation:
+                        backup = Path(reservation.name)
+                        backups[name] = (backup, original, os.fstat(reservation.fileno()))
                 os.replace(target, backup)
-                backups[name] = backup
         for name in OUTPUT_NAMES:
-            installed[name] = _publish_no_clobber(staged[name], targets[name])
+            _publish_no_clobber(staged[name], targets[name], installed)
     except BaseException as exc:
-        for name, identity in installed.items():
-            _safe_remove(targets[name], identity)
-        for name, backup in backups.items():
-            if os.path.lexists(backup) and not os.path.lexists(targets[name]):
+        for target, identity in installed.items():
+            _safe_remove(target, identity)
+        for name, (backup, original, reservation) in backups.items():
+            if _safe_remove(backup, reservation):
+                continue
+            if _matches_file(backup, original) and not os.path.lexists(targets[name]):
                 with contextlib.suppress(OSError):
                     _restore_backup(backup, targets[name])
-        retained = [f"{name} <- {backup}" for name, backup in backups.items() if os.path.lexists(backup)]
+        retained = [f"{name} <- {backup}" for name, (backup, _, _) in backups.items() if os.path.lexists(backup)]
         recovery_note = "; retained recovery copies: " + "; ".join(retained) if retained else ""
         if isinstance(exc, OSError):
             raise FilesystemError(
@@ -1870,11 +2144,10 @@ def _write_outputs(output_dir: Path, targets: dict[str, Path], artifacts: dict[s
     else:
         # Publication is committed. Disposing of old backups must never trigger rollback.
         try:
-            for backup in backups.values():
-                with contextlib.suppress(OSError):
-                    backup.unlink(missing_ok=True)
+            for backup, original, _ in backups.values():
+                _safe_remove(backup, original)
         finally:
-            retained = [f"{name} <- {backup}" for name, backup in backups.items() if os.path.lexists(backup)]
+            retained = [f"{name} <- {backup}" for name, (backup, _, _) in backups.items() if os.path.lexists(backup)]
             if retained:
                 print("render_map: outputs published; retained recovery copies: " + "; ".join(retained), file=sys.stderr)
     finally:
@@ -1952,10 +2225,17 @@ def _emit_cli_error(error: InputError, *, json_output: bool) -> None:
         })
 
 
+def _source_root_arg(value: str) -> Path:
+    if value == "":
+        raise argparse.ArgumentTypeError("provide a non-empty snapshot directory")
+    return Path(value)
+
+
 def _renderer_parser() -> _RendererArgumentParser:
     epilog = """Examples:
   python render_map.py evidence.json --output-dir map-before
   python render_map.py evidence.json --check
+  python render_map.py evidence.json --check --before-root snapshot-before --after-root snapshot-after
   python render_map.py evidence.json --dry-run --output-dir map-after
   python render_map.py evidence.json --dry-run --overwrite --output-dir map-after
   python render_map.py evidence.json --json
@@ -1965,7 +2245,8 @@ Exit status: 0 for success or help; 2 for input, argument, safety, or filesystem
 --json writes one schema_version 1 result to stdout; diagnostics go to stderr.
 --help always prints bounded text, including when --json is also present.
 --schema prints the standalone JSON Schema for --json results and needs no input.
---check validates the input only; it does not render or create output paths.
+--check validates without rendering or creating output paths.
+--before-root and --after-root optionally verify source references for the supplied snapshots.
 --dry-run renders in memory and checks output safety without creating or writing files.
 --overwrite is opt-in; --dry-run --overwrite previews replacement actions without replacing files."""
     parser = _RendererArgumentParser(
@@ -1979,6 +2260,8 @@ Exit status: 0 for success or help; 2 for input, argument, safety, or filesystem
     parser.add_argument("--overwrite", action="store_true", help="replace only untangle.html, comparison.svg and map.json")
     parser.add_argument("--check", "--validate-only", dest="check", action="store_true", help="validate input only; do not render or write files")
     parser.add_argument("--dry-run", action="store_true", help="validate and preview the three output paths without writing")
+    parser.add_argument("--before-root", metavar="DIR", type=_source_root_arg, help="verify evidence locations and excerpts against this before snapshot")
+    parser.add_argument("--after-root", metavar="DIR", type=_source_root_arg, help="verify evidence locations and excerpts against this after snapshot")
     parser.add_argument("--json", action="store_true", help="emit one versioned JSON result; errors keep diagnostics on stderr")
     parser.add_argument("--schema", action="store_true", help="print the JSON Schema for --json results without reading input")
     return parser
@@ -2035,8 +2318,13 @@ def main(argv: list[str] | None = None) -> int:
         _emit_cli_error(error, json_output=json_output)
         return 2
 
+    roots = {
+        phase: root
+        for phase, root in (("before", args.before_root), ("after", args.after_root))
+        if root is not None
+    }
     if args.schema:
-        conflicting = args.json or args.check or args.dry_run or args.overwrite or args.input is not None or args.output_dir is not None
+        conflicting = args.json or args.check or args.dry_run or args.overwrite or args.input is not None or args.output_dir is not None or roots
         if conflicting:
             error = InputError(
                 "--schema cannot be combined with an input, output, or operation flag",
@@ -2063,7 +2351,7 @@ def main(argv: list[str] | None = None) -> int:
             "--check does not accept output options",
             code="argument_error",
             context="command line",
-            hint="Remove --output-dir and --overwrite; --check reads only the input manifest.",
+            hint="Remove --output-dir and --overwrite to validate without rendering.",
         )
         _emit_cli_error(error, json_output=json_output)
         return 2
@@ -2080,6 +2368,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         input_path = _resolve_input_path(args.input)
         data = _load_manifest(input_path)
+        verify_source_references(data, roots)
         if args.check:
             if json_output:
                 _emit_json({

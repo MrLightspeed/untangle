@@ -20,6 +20,7 @@ SCRIPT = (Path(__file__).resolve().parents[1] / "skills/untangle/scripts/render_
 OUTPUT_NAMES = ("untangle.html", "comparison.svg", "map.json")
 CHECKPOINT_DRIVER = textwrap.dedent(
     """
+    import errno
     import importlib.util
     import os
     from pathlib import Path
@@ -28,6 +29,7 @@ CHECKPOINT_DRIVER = textwrap.dedent(
 
     script, manifest, output_dir, ready = (Path(arg).resolve() for arg in sys.argv[1:5])
     overwrite, json_output = (arg == "1" for arg in sys.argv[5:7])
+    operation = sys.argv[7]
     spec = importlib.util.spec_from_file_location("render_map", script)
     renderer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(renderer)
@@ -35,21 +37,63 @@ CHECKPOINT_DRIVER = textwrap.dedent(
     publish = renderer._publish_no_clobber
     publish_calls = 0
 
-    def checkpoint_after_first_publish(source, target):
+    def checkpoint():
+        if ready.exists():
+            return
+        ready.write_text("ready\\n", encoding="ascii")
+        if sys.stdin.buffer.read(1) != b"x":
+            raise RuntimeError("missing cancellation checkpoint release")
+        if os.name == "nt":
+            # Exercise Python's process-local SIGINT dispatch, not a console event.
+            signal.raise_signal(signal.SIGINT)
+
+    def checkpoint_after_first_publish(source, target, installed):
         global publish_calls
         publish_calls += 1
         if publish_calls == 2:
-            ready.write_text("ready\\n", encoding="ascii")
-            if os.name == "nt":
-                if sys.stdin.buffer.read(1) != b"x":
-                    raise RuntimeError("missing cancellation checkpoint release")
-                # Exercise Python's process-local SIGINT dispatch, not a console event.
-                signal.raise_signal(signal.SIGINT)
-            else:
-                signal.pause()
-        return publish(source, target)
+            checkpoint()
+        publish(source, target, installed)
 
-    renderer._publish_no_clobber = checkpoint_after_first_publish
+    def after(operation_function):
+        def wrapped(*args, **kwargs):
+            result = operation_function(*args, **kwargs)
+            checkpoint()
+            return result
+        return wrapped
+
+    if operation == "publish":
+        renderer._publish_no_clobber = checkpoint_after_first_publish
+    elif operation == "backup-replace":
+        renderer.os.replace = after(os.replace)
+    elif operation == "link":
+        renderer.os.link = after(os.link)
+    elif operation.startswith("fallback-"):
+        real_link = os.link
+
+        def force_fallback(source, target):
+            if Path(source).name.startswith(".untangle-stage-"):
+                raise OSError(errno.EOPNOTSUPP, "fixture filesystem has no hard links")
+            return real_link(source, target)
+
+        renderer.os.link = force_fallback
+        if operation == "fallback-open":
+            real_open = Path.open
+
+            def checkpoint_after_create(path, mode, *args, **kwargs):
+                if mode == "xb" and path == output_dir / "untangle.html":
+                    return after(real_open)(path, mode, *args, **kwargs)
+                return real_open(path, mode, *args, **kwargs)
+
+            Path.open = checkpoint_after_create
+        elif operation == "fallback-write":
+            def interrupt_partial_write(origin, destination):
+                destination.write(origin.read(8))
+                checkpoint()
+
+            renderer._copy_file_data = interrupt_partial_write
+        elif operation == "fallback-return":
+            renderer._copy_exclusive = after(renderer._copy_exclusive)
+
     arguments = [str(manifest), "--output-dir", str(output_dir)]
     if overwrite:
         arguments.append("--overwrite")
@@ -93,9 +137,11 @@ class RenderCancellationTests(unittest.TestCase):
         overwrite: bool = False,
         json_output: bool = False,
         before_signal: Callable[[Path], None] | None = None,
+        operation: str = "publish",
+        output_dir: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        output_dir = (self.root / "out").resolve()
-        ready = (self.root / "published.ready").resolve()
+        output_dir = output_dir or self.root / "out"
+        ready = self.root / f"{operation}.ready"
         command = [
             sys.executable,
             "-c",
@@ -106,6 +152,7 @@ class RenderCancellationTests(unittest.TestCase):
             str(ready),
             "1" if overwrite else "0",
             "1" if json_output else "0",
+            operation,
         ]
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -134,17 +181,21 @@ class RenderCancellationTests(unittest.TestCase):
                     self.fail("renderer child did not reach its publication checkpoint within 10 seconds")
                 time.sleep(min(0.01, remaining))
 
-            first_output = output_dir / OUTPUT_NAMES[0]
-            self.assertTrue(first_output.is_file(), "the first output must be published at the checkpoint")
+            if operation != "backup-replace":
+                first_output = output_dir / OUTPUT_NAMES[0]
+                self.assertTrue(first_output.is_file(), "the first output must exist at the checkpoint")
             if before_signal is not None:
                 before_signal(output_dir)
 
-            if os.name == "nt":
-                assert process.stdin is not None
+            if os.name != "nt":
+                os.kill(process.pid, signal.SIGINT)
+            assert process.stdin is not None
+            try:
                 process.stdin.write("x")
                 process.stdin.flush()
-            else:
-                os.kill(process.pid, signal.SIGINT)
+            except BrokenPipeError:
+                if os.name == "nt":
+                    raise
 
             stdout, stderr = process.communicate(timeout=10)
             return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
@@ -166,6 +217,65 @@ class RenderCancellationTests(unittest.TestCase):
         self.assert_no_traceback(completed.stderr)
         self.assertTrue((self.root / "out").is_dir())
         self.assertEqual(list((self.root / "out").iterdir()), [])
+
+    def test_cancellation_immediately_after_backup_move_restores_original(self) -> None:
+        output_dir = self.root / "out"
+        output_dir.mkdir()
+        first = output_dir / OUTPUT_NAMES[0]
+        original = b"original before the backup move\n"
+        first.write_bytes(original)
+
+        def verify_move(root: Path) -> None:
+            self.assertFalse(first.exists())
+            backups = list(root.glob(".untangle-backup-untangle.html-*.tmp"))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_bytes(), original)
+
+        completed = self.cancel_at_checkpoint(overwrite=True, operation="backup-replace", before_signal=verify_move)
+
+        self.assertEqual(completed.returncode, 130, completed.stderr)
+        self.assert_no_traceback(completed.stderr)
+        self.assertEqual(list(output_dir.iterdir()), [first])
+        self.assertEqual(first.read_bytes(), original)
+
+    def test_cancellation_at_publication_mutations_removes_unchanged_output(self) -> None:
+        for operation in ("link", "fallback-open", "fallback-write", "fallback-return"):
+            with self.subTest(operation=operation):
+                completed = self.cancel_at_checkpoint(operation=operation)
+
+                self.assertEqual(completed.returncode, 130, completed.stderr)
+                self.assert_no_traceback(completed.stderr)
+                self.assertEqual(list((self.root / "out").iterdir()), [])
+
+    def test_edit_before_publication_helper_returns_keeps_original_in_recovery_copy(self) -> None:
+        for operation in ("link", "fallback-open", "fallback-write", "fallback-return"):
+            with self.subTest(operation=operation), TemporaryFixture() as directory:
+                output_dir = Path(directory)
+                first = output_dir / OUTPUT_NAMES[0]
+                original = b"original output before cancellation\n"
+                first.write_bytes(original)
+                edited = b"new edit" if operation == "fallback-write" else b"user edit after publication\n"
+
+                def edit_first_output(root: Path) -> None:
+                    target = root / OUTPUT_NAMES[0]
+                    if operation == "fallback-write":
+                        self.assertEqual(target.stat().st_size, len(edited))
+                    target.write_bytes(edited)
+
+                completed = self.cancel_at_checkpoint(
+                    overwrite=True, operation=operation, before_signal=edit_first_output, output_dir=output_dir,
+                )
+
+                self.assertEqual(completed.returncode, 130, completed.stderr)
+                self.assert_no_traceback(completed.stderr)
+                self.assertEqual(first.read_bytes(), edited)
+                recovery_copies = list(output_dir.glob(".untangle-backup-untangle.html-*.tmp"))
+                self.assertEqual(len(recovery_copies), 1)
+                self.assertEqual(recovery_copies[0].read_bytes(), original)
+                self.assertIn(str(recovery_copies[0]), completed.stderr)
+                if operation == "fallback-write":
+                    self.assertIn(str(first), completed.stderr)
+                self.assertEqual(set(output_dir.iterdir()), {first, *recovery_copies})
 
     def test_overwrite_cancellation_restores_original_outputs_and_json_error(self) -> None:
         output_dir = (self.root / "out").resolve()

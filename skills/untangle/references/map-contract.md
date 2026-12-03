@@ -53,6 +53,24 @@ files. Preview existing task-owned outputs with `--dry-run --overwrite` before
 replacing them with a separate `--overwrite` invocation. A preview is a check of
 current state; a later render checks safety again.
 
+Add `--before-root` or `--after-root` to check references against the source
+directory for that phase. You can use either option with a check, preview, or
+render. Omit `--after-root` when `after` is null.
+
+```text
+python <skill-directory>/scripts/render_map.py <run-directory>/evidence.json --check --before-root <before-snapshot> --after-root <after-snapshot>
+```
+
+For each supplied snapshot, the renderer checks that edge evidence points to
+nonblank lines and that comparison excerpts match the contiguous lines at their
+recorded positions. Knot locations are checked against the before snapshot.
+Excerpt checks preserve indentation and spaces and accept LF and CRLF line
+endings. The check reads regular UTF-8 files through the last cited line in each
+file. It rejects symbolic links and Windows reparse points and runs no source
+code. Without a source root, the corresponding phase receives schema checks
+only. Source checking leaves snapshot identity, inventory completeness, and the
+meaning of each evidence claim to the evidence author.
+
 `--json` writes one object to stdout. Its envelope has integer
 `schema_version: 1`, `ok`, and `mode`. Successful modes are `check`, `dry-run`,
 and `render`, with a `result` object. Rendering and preview results list output
@@ -215,11 +233,10 @@ and 12 lines; each summary is limited to 400 characters, and `benefit` and
 `preserved` to 700 characters each. Choose short excerpts that show the caller
 and the new owner, rather than copying entire modules.
 
-The renderer validates this shape and membership in the declared snapshot.
-Before rendering, compare each excerpt with the designated source revision at
-its recorded path and first line. Check every handoff against the call or data
-transfer it describes. Capture the exact commands and outcomes at the verified
-revision before recording a passing check. The repository's
+Use the source-root options to check excerpts against their recorded paths and
+lines. Check every handoff against the call or data transfer it describes.
+Capture the exact commands and outcomes at the verified revision before
+recording a passing check. The repository's
 [worked example](https://github.com/MrLightspeed/untangle/blob/main/examples/README.md)
 checks its excerpts against both bundled snapshots.
 
