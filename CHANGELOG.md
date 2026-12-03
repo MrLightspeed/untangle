@@ -1,16 +1,53 @@
 # Changelog
 
-## 0.1.1
+<!-- markdownlint-configure-file { "MD024": { "siblings_only": true } } -->
+
+The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
+[Semantic Versioning][semver].
+
+## [Unreleased]
+
+### Added
+
+- Check cited lines and excerpts against source snapshots supplied with
+  `--before-root` and `--after-root`.
+- Record the active knot, checkpoint, task-owned edits, and pending checks so
+  interrupted refactors can resume from the last verified state.
+
+### Changed
+
+- Leave `after: null` for read-only audits. Report an observed result that
+  matches the baseline as unchanged.
+- Update the Bun runtime to 1.4.5 and refresh the pinned native tooling.
+- Run the minimum-version renderer tests in the existing Ubuntu CI job. Windows
+  and Ubuntu both run the behavioral tests.
+
+### Fixed
+
+- Restore existing map files and clean up partial outputs after an interrupted
+  write. Preserve concurrent edits and report recovery copies when needed.
+- Filter connections independently in each snapshot and hide each grouped wire's
+  count with the wire.
+- Show relevant locations in knot tooltips and keep the full location list in
+  the register. This reduces the size of maps with many shared files.
+
+## [0.1.1] - 2026-11-18
+
+### Added
+
+- Add the skills.sh install count badge and a GitHub issue form for sharing
+  Untangle examples.
+
+### Changed
 
 - Use the target checkout and installed dependencies to verify unfamiliar APIs.
   Record unresolved questions and defer changes that depend on them. This
   removes the online lookup step flagged by Snyk W011.
-- Simplify installation instructions, add the skills.sh install count badge, and
-  provide a GitHub issue form for sharing Untangle examples.
+- Simplify installation instructions.
 
-## 0.1.0
+## [0.1.0] - 2026-11-18
 
-### Skill and renderer
+### Added
 
 - Tie each fix to a maintenance edit and verify which changes it would require
   before and after. Review affected modules for work, failure handling, cleanup,
@@ -19,7 +56,6 @@
   points.
 - Show filenames when long paths would hide the distinguishing part of a node
   label. Keep full paths in the evidence inventory.
-
 - Draw complete source-backed detours and their direct replacements with stable
   file positions and numbered handoffs. Use a readable route comparison in the
   README, with the complete wiring map linked alongside it.
@@ -45,9 +81,6 @@
 - Validate bounded input before rendering and reject characters invalid in SVG.
 - Include a runnable checkout example with source snapshots, shared behavior
   checks, and a generated comparison.
-
-### Installation and participation
-
 - Package one skill with its renderer, references, agent metadata, and MIT
   license. Keep repository tests and development tools outside the installed
   directory.
@@ -57,9 +90,6 @@
   agreeing on the change.
 - Document support, sponsorship, security reporting, and the contribution
   process.
-
-### Repository checks
-
 - Share a local and CI gate for formatting, lint, Markdown, package structure,
   local links, renderer tests, and the worked example.
 - Use Bun for JavaScript in CI and support both Bun and npm for contributors.
@@ -69,5 +99,14 @@
   startup and signal handling without adding runtime dependencies.
 - Use the package check to enforce the seven installed files and keep archives
   and development files out of the skill.
+
+### Security
+
 - Override the documentation toolchain's KaTeX dependency with a patched release
   for [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
+
+[unreleased]: https://github.com/MrLightspeed/untangle/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/MrLightspeed/untangle/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/MrLightspeed/untangle/releases/tag/v0.1.0
+[keep-a-changelog]: https://keepachangelog.com/en/1.1.0/
+[semver]: https://semver.org/spec/v2.0.0.html
