@@ -16,16 +16,21 @@ include source comparisons, the SVG explains those changes; the HTML retains
 every explanation and the feature/file wiring as context. Without comparisons,
 the SVG remains a wiring overview. It refuses to replace existing outputs unless
 `--overwrite` is explicitly supplied. Verify the exact directory and those
-task-owned files before using that option. It requires Python 3.13 or newer with
-its standard library, no installs or network. Hard-link support is optional;
-filesystems without it use exclusive file copies. Before publication completes,
-a handled error or cancellation attempts to restore previous outputs without
-replacing a concurrent target. If filesystem errors prevent restoration, the
-renderer preserves and reports exact retained recovery-copy paths; rollback
-cannot be guaranteed through arbitrary filesystem failures. Once all
-replacements are published, interruption of backup cleanup preserves the
-complete new set. Abrupt process termination or power loss cannot run cleanup;
-preserve any named backup files for recovery.
+task-owned files before using that option. The renderer records the targets
+before drawing and checks for changes again during publication. If a conflicting
+writer changes a target, inspect the diagnostic and any retained copies before
+retrying. Use a fresh directory for each run to avoid competing writers.
+
+The renderer requires Python 3.13 or newer with its standard library, no
+installs or network. Hard-link support is optional; filesystems without it use
+exclusive file copies. Before publication completes, a handled error or
+cancellation attempts to restore previous outputs without replacing a concurrent
+target. If filesystem errors prevent restoration, the renderer preserves and
+reports exact retained recovery-copy paths; rollback cannot be guaranteed
+through arbitrary filesystem failures. Once all replacements are published,
+interruption of backup cleanup preserves the complete new set. Abrupt process
+termination or power loss cannot run cleanup; preserve any named backup files
+for recovery.
 
 Each portable view accepts up to 18 feature rows, 2,000 files, 4,000 edges per
 snapshot, and a 2 MB input manifest. These are rendering limits, not permission
@@ -33,7 +38,43 @@ to reduce the requested scope. For a larger task, retain a repository-wide
 overview/index with linked subsystem views covering the complete inventory, or
 use an existing repository generator that supports that scale. State all view
 boundaries and outstanding coverage. Never truncate a manifest to make the
-renderer accept it.
+renderer accept it. The renderer uses compact JSON when indentation would push
+`map.json` past the input limit. You can validate that file again with
+`--check`.
+
+### Link multiple subsystem maps
+
+Prepare one complete version 1 manifest per view. Supply the first manifest by
+position and add each additional view with `--subsystem`. Use a fresh directory.
+
+```sh
+python scripts/render_map.py orders.json --subsystem billing.json --subsystem support.json --output-dir maps
+```
+
+Run this from the installed skill directory or adjust the paths. Untangle reads
+only the manifests you name. It does not split files or discover missing
+subsystems. Use the same revision in each view for each phase and include the
+same phases throughout. Give each feature ID a consistent label. Assign stable
+knot IDs across the repository. If a knot appears in multiple views, repeat its
+complete record unchanged. Inconsistent identities and duplicate manifests fail
+validation.
+
+Open `untangle.html` for a linked overview. Each numbered view includes its own
+HTML, SVG and reusable JSON manifest. Keep the files together. The
+`overview.json` index records scopes, feature and knot IDs, per-phase coverage,
+and each view's evidence digest. The digest is SHA-256 of the validated manifest
+serialized as compact UTF-8 JSON with sorted object keys and unescaped Unicode.
+It identifies the evidence, not the source checkout.
+
+The overview counts distinct files, feature/file pairs and edge citations (path
+and line) per snapshot. A shared file with a connection in any view counts as
+connected. The per-view counts retain overlaps. A file without a proven
+connection may need investigation. Compare the combined inventory against the
+actual target before claiming complete coverage.
+
+`--check` validates all views together. Source roots apply to every view.
+`--dry-run` lists every planned output. Overview mode rejects `--overwrite`.
+Request a verification report for each manifest separately.
 
 ### Validation, preview, and machine output
 
@@ -44,6 +85,8 @@ Replace `<skill-directory>` with your installed Untangle directory and
 python <skill-directory>/scripts/render_map.py <run-directory>/evidence.json --check --json
 python <skill-directory>/scripts/render_map.py <run-directory>/evidence.json --output-dir <run-directory>/map-preview --dry-run --json
 python <skill-directory>/scripts/render_map.py --schema
+python <skill-directory>/scripts/render_map.py --input-schema
+python <skill-directory>/scripts/render_map.py <run-directory>/evidence.json --check --json --report --before-root <before-snapshot>
 ```
 
 `--check` (also `--validate-only`) validates the input without rendering or
@@ -79,7 +122,22 @@ paths and actions. Failures use `mode: "error"` and an `error` object with
 codes distinguish `input_error`, `argument_error`, `safety_error`,
 `filesystem_error`, and `cancelled`. `--schema` exports the JSON Schema for
 these CLI results without reading input; it describes the result envelope, not
-the input manifest. The input contract below remains authoritative.
+the input manifest. Use `--input-schema` alone to export the structural JSON
+Schema for version 1 manifests. Run `--check` for cross-record references,
+paired paths, fixed-status rules and the remaining semantic constraints.
+
+With `--check --json`, add `--report` to include `result.verification_report`
+(version `1.0.0`). Each phase distinguishes `checked`, `not-checked` and
+`not-applicable`. Compare declared records with verified edge citations,
+baseline locations, comparison excerpts and distinct referenced files.
+
+For each checked phase, `cited_lines_sha256` identifies the lines read for those
+checks. It is null for unchecked phases and when no lines were cited. Hash each
+distinct `[path, line number, line text]` record in path and numeric line order
+as compact UTF-8 JSON followed by a newline. Use literal Unicode and omit line
+endings from the text. The digest covers the cited lines only. A declared
+revision remains a claim. The renderer does not authenticate it or run the
+recorded tests. Without `--report`, the original check result stays unchanged.
 
 Exit status is `0` for success, help, or schema output and `2` for handled
 input, argument, safety, or filesystem errors. Handled cancellation returns
@@ -292,6 +350,20 @@ references, and verification records. The SVG removes common leading indentation
 and may wrap long code lines; the HTML keeps their original formatting.
 Feature/file pair changes are counted separately: an ownership correction can
 leave every connection intact.
+
+## Explore the HTML map
+
+Expand **Scope, source checks and coverage limits** for the full scope,
+including exclusions beyond the short header. Select a knot severity or status
+to narrow the register, explanations and badges. Tab to a badge and press Enter
+or Space to open the corresponding evidence. A grouped count offers a choice
+when more than one additional knot matches.
+
+Under **Filter features**, toggle individual features or use **Only** to isolate
+one. **Changed wires only** shows added and removed feature/file pairs and
+updates grouped counts. It requires both snapshots. **Reset filters** restores
+all features, clears the search and removes filters. On narrow screens, scroll
+within diagrams to inspect both panels.
 
 ## Visual truth and scaling
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,28 +11,8 @@ let parseJsonc;
 let lintSync;
 let readConfigSync;
 let checkSkillPayload;
-const excluded = new Set([
-  ".git",
-  "node_modules",
-  "__pycache__",
-  ".venv",
-  "work",
-  "agent_ergonomics_audit",
-]);
-
-function files(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    if (excluded.has(entry.name)) return [];
-    const target = path.join(directory, entry.name);
-    if (target === path.join(root, "docs")) return [];
-    assert(
-      !entry.isSymbolicLink(),
-      `Unexpected symlink: ${path.relative(root, target)}`,
-    );
-    return entry.isDirectory() ? files(target) : [target];
-  });
-}
-
+let discoverRepositoryFiles;
+let validateLocalMarkdownLinks;
 function yaml(text, label) {
   const document = parseDocument(text, { uniqueKeys: true });
   assert.equal(document.errors.length, 0, `Invalid YAML: ${label}`);
@@ -204,46 +184,22 @@ async function runChecks() {
     assert(/^\d+\.\d+\.\d+$/.test(plugin.version));
 
     stage = "Markdown documents and local links";
+    ({ discoverRepositoryFiles, validateLocalMarkdownLinks } =
+      await import("./markdown-links.mjs"));
     let markdownCount = 0;
+    const repositoryFiles = discoverRepositoryFiles(root);
     const markdownFiles = [];
-    for (const file of files(root)) {
-      const label = path.relative(root, file);
+    for (const relative of repositoryFiles) {
+      const file = path.join(root, ...relative.split("/"));
+      const label = relative;
       if (/\.ya?ml$/.test(file)) yaml(read(file), label);
       if (/\.json$/.test(file)) JSON.parse(read(file));
       if (!file.endsWith(".md")) continue;
       markdownCount += 1;
       markdownFiles.push(file);
-      const body = read(file)
-        .replace(/^---\n[\s\S]*?\n---\n/, "")
-        .replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, "");
-      for (const match of body.matchAll(/!?\[[^\]\n]*\]\(([^)\n]+)\)/g)) {
-        const href = match[1].trim().replace(/^<|>$/g, "");
-        if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(href)) continue;
-        const target = path.resolve(
-          path.dirname(file),
-          decodeURIComponent(href.split("#")[0]),
-        );
-        const relative = path.relative(root, target);
-        assert(
-          relative !== ".." &&
-            !relative.startsWith(`..${path.sep}`) &&
-            !path.isAbsolute(relative),
-          `Link escapes package: ${label}`,
-        );
-        assert(
-          existsSync(target),
-          `Missing local Markdown link target in ${label}`,
-        );
-        if (file.startsWith(`${skill}${path.sep}`)) {
-          const packageRelative = path.relative(skill, target);
-          assert(
-            packageRelative !== ".." &&
-              !packageRelative.startsWith(`..${path.sep}`),
-            `Installed skill link escapes its package: ${label}`,
-          );
-        }
-      }
     }
+
+    validateLocalMarkdownLinks(root, repositoryFiles);
 
     stage = "Markdown lint";
     const markdownResults = lintSync({

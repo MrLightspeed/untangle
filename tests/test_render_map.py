@@ -271,30 +271,31 @@ class RenderMapTests(unittest.TestCase):
             root = Path(directory)
             targets = {name: root / name for name in renderer.OUTPUT_NAMES}
             artifacts = {name: f"new {name}" for name in targets}
-            original_stage = renderer._stage_file
-            original_copy = renderer._copy_file_data
+            original_stage = renderer.publication._stage_file
+            original_copy = renderer.publication._copy_file_data
             staged_modes = []
 
             def stage_with_distinctive_mode(output_dir, content, staged, name):
                 original_stage(output_dir, content, staged, name)
                 path = staged[name]
                 path.chmod(0o640)
+                staged.identities[name] = path.lstat()
                 staged_modes.append(stat.S_IMODE(path.stat().st_mode))
 
             def copy_with_source_permissions(origin, destination):
-                if hasattr(renderer.os, "fchmod"):
+                if hasattr(renderer.publication.os, "fchmod"):
                     self.assertEqual(
-                        stat.S_IMODE(renderer.os.fstat(destination.fileno()).st_mode),
-                        stat.S_IMODE(renderer.os.fstat(origin.fileno()).st_mode),
+                        stat.S_IMODE(renderer.publication.os.fstat(destination.fileno()).st_mode),
+                        stat.S_IMODE(renderer.publication.os.fstat(origin.fileno()).st_mode),
                     )
                 return original_copy(origin, destination)
 
             with (
-                mock.patch.object(renderer.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
-                mock.patch.object(renderer, "_stage_file", side_effect=stage_with_distinctive_mode),
-                mock.patch.object(renderer, "_copy_file_data", side_effect=copy_with_source_permissions),
+                mock.patch.object(renderer.publication.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
+                mock.patch.object(renderer.publication, "_stage_file", side_effect=stage_with_distinctive_mode),
+                mock.patch.object(renderer.publication, "_copy_file_data", side_effect=copy_with_source_permissions),
             ):
-                renderer._write_outputs(root, targets, artifacts, False)
+                renderer.publication._write_outputs(root, targets, artifacts, False)
             self.assertEqual({name: path.read_text() for name, path in targets.items()}, artifacts)
             self.assertEqual([stat.S_IMODE(targets[name].stat().st_mode) for name in targets], staged_modes)
 
@@ -304,7 +305,7 @@ class RenderMapTests(unittest.TestCase):
             targets = {name: root / name for name in renderer.OUTPUT_NAMES}
             targets["comparison.svg"].write_text("keep", encoding="utf-8")
             with self.assertRaises(renderer.InputError):
-                renderer._write_outputs(root, targets, dict.fromkeys(targets, "new"), False)
+                renderer.publication._write_outputs(root, targets, dict.fromkeys(targets, "new"), False)
             self.assertEqual(targets["comparison.svg"].read_text(), "keep")
             self.assertFalse(targets["untangle.html"].exists())
 
@@ -315,7 +316,7 @@ class RenderMapTests(unittest.TestCase):
             old = {name: f"old {name}" for name in targets}
             for name, path in targets.items():
                 path.write_text(old[name], encoding="utf-8")
-            original_copy = renderer._copy_exclusive
+            original_copy = renderer.publication._copy_exclusive
             calls = 0
 
             def fail_second_install(source, target, installed=None):
@@ -327,11 +328,11 @@ class RenderMapTests(unittest.TestCase):
                 return original_copy(source, target, installed)
 
             with (
-                mock.patch.object(renderer.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
-                mock.patch.object(renderer, "_copy_exclusive", side_effect=fail_second_install),
+                mock.patch.object(renderer.publication.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
+                mock.patch.object(renderer.publication, "_copy_exclusive", side_effect=fail_second_install),
                 self.assertRaises(renderer.InputError),
             ):
-                renderer._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
+                renderer.publication._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
             self.assertEqual({name: path.read_text() for name, path in targets.items()}, old)
             self.assertFalse(list(root.glob(".untangle-backup-*")))
 
@@ -346,9 +347,9 @@ class RenderMapTests(unittest.TestCase):
             readonly.chmod(stat.S_IREAD)
             original_mode = stat.S_IMODE(readonly.stat().st_mode)
 
-            with mock.patch.object(renderer, "_publish_no_clobber", side_effect=OSError(errno.EIO, "fixture failure")):
+            with mock.patch.object(renderer.publication, "_publish_no_clobber", side_effect=OSError(errno.EIO, "fixture failure")):
                 with self.assertRaises(renderer.InputError):
-                    renderer._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
+                    renderer.publication._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
 
             self.assertEqual({name: path.read_text() for name, path in targets.items()}, old)
             self.assertEqual(stat.S_IMODE(readonly.stat().st_mode), original_mode)
@@ -364,10 +365,10 @@ class RenderMapTests(unittest.TestCase):
             original_mode = stat.S_IMODE(backup.stat().st_mode)
 
             with (
-                mock.patch.object(renderer.os, "name", "posix"),
-                mock.patch.object(renderer.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
+                mock.patch.object(renderer.publication.os, "name", "posix"),
+                mock.patch.object(renderer.publication.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
             ):
-                renderer._restore_backup(backup, target)
+                renderer.publication._restore_backup(backup, target)
 
             self.assertEqual(target.read_text(encoding="utf-8"), "old comparison")
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), original_mode)
@@ -382,14 +383,49 @@ class RenderMapTests(unittest.TestCase):
             target.write_text("concurrent edit", encoding="utf-8")
 
             with (
-                mock.patch.object(renderer.os, "name", "posix"),
-                mock.patch.object(renderer.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
+                mock.patch.object(renderer.publication.os, "name", "posix"),
+                mock.patch.object(renderer.publication.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")),
                 self.assertRaises(FileExistsError),
             ):
-                renderer._restore_backup(backup, target)
+                renderer.publication._restore_backup(backup, target)
 
             self.assertEqual(target.read_text(encoding="utf-8"), "concurrent edit")
             self.assertEqual(backup.read_text(encoding="utf-8"), "old comparison")
+
+    def test_restore_keeps_backup_after_a_concurrent_edit_during_link(self):
+        with TemporaryFixture() as directory:
+            root = Path(directory)
+            backup = root / ".untangle-backup-comparison.svg-test.tmp"
+            target = root / "comparison.svg"
+            original = b"prior recovery content\n"
+            edited = b"later recovery content\n"
+            self.assertEqual(len(original), len(edited))
+            backup.write_bytes(original)
+            original_stat = backup.stat()
+            original_link = renderer.publication.os.link
+
+            def edit_linked_backup(source, destination):
+                original_link(source, destination)
+                if source == backup:
+                    backup.write_bytes(edited)
+                    renderer.publication.os.utime(
+                        backup,
+                        ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns),
+                    )
+
+            with (
+                mock.patch.object(renderer.publication.os, "name", "posix"),
+                mock.patch.object(
+                    renderer.publication.os,
+                    "link",
+                    side_effect=edit_linked_backup,
+                ),
+                self.assertRaises(FileExistsError),
+            ):
+                renderer.publication._restore_backup(backup, target)
+
+            self.assertEqual(backup.read_bytes(), edited)
+            self.assertEqual(target.read_bytes(), edited)
 
     def test_enospc_publication_rollback_restores_without_copying_backup_data(self):
         with TemporaryFixture() as directory:
@@ -400,11 +436,11 @@ class RenderMapTests(unittest.TestCase):
                 path.write_text(old[name], encoding="utf-8")
 
             with (
-                mock.patch.object(renderer, "_publish_no_clobber", side_effect=OSError(errno.ENOSPC, "full fixture")),
-                mock.patch.object(renderer, "_copy_exclusive", side_effect=AssertionError("rollback recopied backup data")),
+                mock.patch.object(renderer.publication, "_publish_no_clobber", side_effect=OSError(errno.ENOSPC, "full fixture")),
+                mock.patch.object(renderer.publication, "_copy_exclusive", side_effect=AssertionError("rollback recopied backup data")),
                 self.assertRaises(renderer.InputError),
             ):
-                renderer._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
+                renderer.publication._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
 
             self.assertEqual({name: path.read_text() for name, path in targets.items()}, old)
             self.assertFalse(list(root.glob(".untangle-backup-*")))
@@ -420,10 +456,176 @@ class RenderMapTests(unittest.TestCase):
                 destination.write(origin.read(4))
                 raise OSError(errno.ENOSPC, "full fixture")
 
-            with mock.patch.object(renderer, "_copy_file_data", side_effect=short_write), self.assertRaises(OSError):
-                renderer._copy_exclusive(source, target)
+            with mock.patch.object(renderer.publication, "_copy_file_data", side_effect=short_write), self.assertRaises(OSError):
+                renderer.publication._copy_exclusive(source, target)
             self.assertFalse(target.exists())
             self.assertEqual(source.read_bytes(), b"original")
+
+    def test_concurrent_creation_after_preflight_is_preserved(self):
+        with TemporaryFixture() as directory:
+            root = Path(directory)
+            targets = {name: root / name for name in renderer.OUTPUT_NAMES}
+            original_stage = renderer.publication._stage_file
+
+            def create_target_during_staging(output_dir, content, staged, name):
+                original_stage(output_dir, content, staged, name)
+                if name == "untangle.html":
+                    targets["comparison.svg"].write_text("concurrent file", encoding="utf-8")
+
+            with (
+                mock.patch.object(
+                    renderer.publication,
+                    "_stage_file",
+                    side_effect=create_target_during_staging,
+                ),
+                self.assertRaises(renderer.SafetyError),
+            ):
+                renderer.publication._write_outputs(
+                    root, targets, dict.fromkeys(targets, "new"), False
+                )
+
+            self.assertEqual(targets["comparison.svg"].read_text(), "concurrent file")
+            self.assertFalse(targets["untangle.html"].exists())
+            self.assertFalse(targets["map.json"].exists())
+            self.assertFalse(list(root.glob(".untangle-stage-*")))
+
+    def test_concurrent_edit_during_staging_keeps_the_changed_target(self):
+        with TemporaryFixture() as directory:
+            root = Path(directory)
+            targets = {name: root / name for name in renderer.OUTPUT_NAMES}
+            original = {name: f"old {name}" for name in targets}
+            for name, path in targets.items():
+                path.write_text(original[name], encoding="utf-8")
+            original_stage = renderer.publication._stage_file
+
+            def edit_target_during_staging(output_dir, content, staged, name):
+                original_stage(output_dir, content, staged, name)
+                if name == "untangle.html":
+                    targets["comparison.svg"].write_text("concurrent edit", encoding="utf-8")
+
+            with (
+                mock.patch.object(
+                    renderer.publication,
+                    "_stage_file",
+                    side_effect=edit_target_during_staging,
+                ),
+                self.assertRaises(renderer.SafetyError),
+            ):
+                renderer.publication._write_outputs(
+                    root, targets, dict.fromkeys(targets, "new"), True
+                )
+
+            self.assertEqual(targets["untangle.html"].read_text(), original["untangle.html"])
+            self.assertEqual(targets["comparison.svg"].read_text(), "concurrent edit")
+            self.assertEqual(targets["map.json"].read_text(), original["map.json"])
+            self.assertFalse(list(root.glob(".untangle-backup-*")))
+
+    def test_same_size_replacement_with_matching_timestamp_is_preserved(self):
+        with TemporaryFixture() as directory:
+            root = Path(directory)
+            targets = {name: root / name for name in renderer.OUTPUT_NAMES}
+            original = {name: f"old {name}" for name in targets}
+            for name, path in targets.items():
+                path.write_text(original[name], encoding="utf-8")
+            original_stage = renderer.publication._stage_file
+
+            def replace_during_staging(output_dir, content, staged, name):
+                original_stage(output_dir, content, staged, name)
+                if name == "untangle.html":
+                    target = targets["comparison.svg"]
+                    before = target.stat()
+                    replacement = root / "replacement.tmp"
+                    replacement.write_text("new comparison.svg", encoding="utf-8")
+                    self.assertEqual(replacement.stat().st_size, before.st_size)
+                    renderer.publication.os.utime(
+                        replacement,
+                        ns=(before.st_atime_ns, before.st_mtime_ns),
+                    )
+                    renderer.publication.os.replace(replacement, target)
+
+            with (
+                mock.patch.object(
+                    renderer.publication,
+                    "_stage_file",
+                    side_effect=replace_during_staging,
+                ),
+                self.assertRaises(renderer.SafetyError),
+            ):
+                renderer.publication._write_outputs(
+                    root, targets, dict.fromkeys(targets, "new"), True
+                )
+
+            self.assertEqual(targets["untangle.html"].read_text(), original["untangle.html"])
+            self.assertEqual(targets["comparison.svg"].read_text(), "new comparison.svg")
+            self.assertEqual(targets["map.json"].read_text(), original["map.json"])
+            self.assertFalse(list(root.glob(".untangle-backup-*")))
+
+    def test_edit_between_preflight_and_backup_is_restored_to_its_original_path(self):
+        with TemporaryFixture() as directory:
+            root = Path(directory)
+            targets = {name: root / name for name in renderer.OUTPUT_NAMES}
+            original = {name: f"old {name}" for name in targets}
+            for name, path in targets.items():
+                path.write_text(original[name], encoding="utf-8")
+            original_replace = renderer.publication.os.replace
+
+            def edit_then_move(source, destination):
+                if source == targets["untangle.html"]:
+                    source.write_text("concurrent edit", encoding="utf-8")
+                return original_replace(source, destination)
+
+            with (
+                mock.patch.object(
+                    renderer.publication.os,
+                    "replace",
+                    side_effect=edit_then_move,
+                ),
+                self.assertRaises(renderer.SafetyError),
+            ):
+                renderer.publication._write_outputs(
+                    root, targets, dict.fromkeys(targets, "new"), True
+                )
+
+            self.assertEqual(targets["untangle.html"].read_text(), "concurrent edit")
+            self.assertEqual(targets["comparison.svg"].read_text(), original["comparison.svg"])
+            self.assertEqual(targets["map.json"].read_text(), original["map.json"])
+            self.assertFalse(list(root.glob(".untangle-backup-*")))
+
+    def test_edit_after_publication_keeps_the_edit_and_prior_recovery_copy(self):
+        with TemporaryFixture() as directory:
+            root = Path(directory)
+            targets = {name: root / name for name in renderer.OUTPUT_NAMES}
+            original = {name: f"old {name}" for name in targets}
+            for name, path in targets.items():
+                path.write_text(original[name], encoding="utf-8")
+            original_publish = renderer.publication._publish_no_clobber
+            message = io.StringIO()
+
+            def edit_after_publish(source, target, installed):
+                original_publish(source, target, installed)
+                if target == targets["untangle.html"]:
+                    target.write_text("concurrent edit", encoding="utf-8")
+
+            with (
+                mock.patch.object(
+                    renderer.publication,
+                    "_publish_no_clobber",
+                    side_effect=edit_after_publish,
+                ),
+                mock.patch.object(renderer.publication.sys, "stderr", message),
+                self.assertRaises(renderer.SafetyError),
+            ):
+                renderer.publication._write_outputs(
+                    root, targets, dict.fromkeys(targets, "new"), True
+                )
+
+            self.assertEqual(targets["untangle.html"].read_text(), "concurrent edit")
+            self.assertEqual(targets["comparison.svg"].read_text(), original["comparison.svg"])
+            self.assertEqual(targets["map.json"].read_text(), original["map.json"])
+            backups = list(root.glob(".untangle-backup-untangle.html-*"))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_text(), original["untangle.html"])
+            self.assertIn(str(backups[0]), message.getvalue())
 
     def test_cancellation_preserves_concurrent_edit_and_reports_recovery(self):
         with TemporaryFixture() as directory:
@@ -431,7 +633,7 @@ class RenderMapTests(unittest.TestCase):
             targets = {name: root / name for name in renderer.OUTPUT_NAMES}
             for name, path in targets.items():
                 path.write_text(f"old {name}", encoding="utf-8")
-            original_link = renderer.os.link
+            original_link = renderer.publication.os.link
             calls = 0
 
             def concurrent_edit_then_cancel(source, target):
@@ -444,11 +646,11 @@ class RenderMapTests(unittest.TestCase):
 
             message = io.StringIO()
             with (
-                mock.patch.object(renderer.os, "link", side_effect=concurrent_edit_then_cancel),
-                mock.patch.object(renderer.sys, "stderr", message),
+                mock.patch.object(renderer.publication.os, "link", side_effect=concurrent_edit_then_cancel),
+                mock.patch.object(renderer.publication.sys, "stderr", message),
                 self.assertRaises(KeyboardInterrupt),
             ):
-                renderer._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
+                renderer.publication._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
             self.assertEqual(targets["untangle.html"].read_text(), "concurrent edit")
             for name in ("comparison.svg", "map.json"):
                 self.assertEqual(targets[name].read_text(), f"old {name}")
@@ -478,10 +680,10 @@ class RenderMapTests(unittest.TestCase):
             message = io.StringIO()
             with (
                 mock.patch.object(Path, "unlink", new=interrupt_second_backup),
-                mock.patch.object(renderer.sys, "stderr", message),
+                mock.patch.object(renderer.publication.sys, "stderr", message),
                 self.assertRaises(KeyboardInterrupt),
             ):
-                renderer._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
+                renderer.publication._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
             self.assertTrue(interrupt_sent)
             self.assertEqual({name: path.read_text() for name, path in targets.items()}, dict.fromkeys(targets, "new"))
             self.assertEqual(keep.read_text(), "untouched")
@@ -502,7 +704,7 @@ class RenderMapTests(unittest.TestCase):
                         path.write_text(old[name], encoding="utf-8")
                     keep = root / "unrelated.txt"
                     keep.write_text("untouched", encoding="utf-8")
-                    original_link = renderer.os.link
+                    original_link = renderer.publication.os.link
                     calls = 0
 
                     def fail_publication(source, target, failure=failure, fail_at=fail_at, original_link=original_link):
@@ -513,8 +715,8 @@ class RenderMapTests(unittest.TestCase):
                         return original_link(source, target)
 
                     expected = KeyboardInterrupt if isinstance(failure, KeyboardInterrupt) else renderer.InputError
-                    with mock.patch.object(renderer.os, "link", side_effect=fail_publication), self.assertRaises(expected):
-                        renderer._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
+                    with mock.patch.object(renderer.publication.os, "link", side_effect=fail_publication), self.assertRaises(expected):
+                        renderer.publication._write_outputs(root, targets, dict.fromkeys(targets, "new"), True)
                     self.assertEqual({name: path.read_text() for name, path in targets.items()}, old)
                     self.assertEqual(keep.read_text(), "untouched")
                     self.assertFalse(list(root.glob(".untangle-backup-*")))

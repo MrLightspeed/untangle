@@ -127,9 +127,11 @@ For large repositories, use a one-screen grouped overview with explicit file
 counts and searchable exact feature/file wiring. Map cohesive subsystems in
 detail without silently narrowing a repository-wide assignment. Record which
 subsystems are complete or incomplete; do not claim total coverage from a
-sample. Reuse an existing repository-owned wiring generator when it supplies the
-required evidence and views; see
-[diagram-patterns.md](references/diagram-patterns.md).
+sample. For multiple manifests, use the renderer's `--subsystem` option with
+shared revision and knot identities as described in the
+[map contract](references/map-contract.md#link-multiple-subsystem-maps). Reuse
+an existing repository-owned wiring generator when it supplies the required
+evidence and views; see [diagram-patterns.md](references/diagram-patterns.md).
 
 ## Untangle one knot at a time
 

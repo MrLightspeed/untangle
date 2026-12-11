@@ -234,7 +234,7 @@ spec.loader.exec_module(renderer)
 def fail_stage(*_args):
     raise OSError("fixture write failure")
 
-renderer._stage_file = fail_stage
+renderer.publication._stage_file = fail_stage
 raise SystemExit(renderer.main([sys.argv[2], "--output-dir", sys.argv[3], "--json"]))
 """
         env = os.environ.copy()

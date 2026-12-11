@@ -59,9 +59,10 @@ compound adjectives with the actual noun, verb, or relationship.
 
 ## Checks
 
-Default Markdownlint rules otherwise apply. The checker also verifies local
-Markdown targets, package metadata, license parity, and configuration syntax. It
-does not validate remote links or heading anchors.
+Default Markdownlint rules otherwise apply. The checker also verifies Markdown
+targets and heading anchors against the repository file inventory, package
+metadata, license parity, and configuration syntax. It does not validate remote
+links.
 
 ```sh
 bun run format

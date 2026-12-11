@@ -39,6 +39,9 @@ class RenderInteractionTests(unittest.TestCase):
         grouped_wire, = elements_by_class(before, "g", "diagram-wire")
         self.assertEqual(grouped_wire.findtext(f"{{{SVG_NS}}}text"), "x2")
 
+        self.assertIn('data-wire="BEFORE-0-0" data-changed="1"', page)
+        self.assertIn('data-wire="AFTER-1-0" data-changed="1"', page)
+
         def panel_model(panel):
             return {
                 name: [element.attrib for element in elements_by_class(panel, "g", name)]
@@ -65,12 +68,18 @@ const buttons = ['0', '1'].map(featureIndex => ({
   addEventListener(type, callback) { this[type] = callback; },
   setAttribute() {},
 }));
-const search = {value: '', addEventListener() {}};
+const controls = {};
+const only = buttons.map(button => ({...button}));
+const edges = [{dataset:{featureIndex:'0', wire:'BEFORE-0-0', changed:'1'}},
+               {dataset:{featureIndex:'1', wire:'AFTER-1-0', changed:'0'}}];
 globalThis.document = {
-  getElementById: id => id === 'map-search' ? search : {},
+  getElementById: id => controls[id] ??= {value: '', checked: false,
+    addEventListener(type, callback) { this[type] = callback; }},
   querySelectorAll: selector => ({
     'svg .snapshot-panel': panels,
     '.feature-filter': buttons,
+    '.isolate': only,
+    '.edge-record': edges,
   })[selector] ?? [],
 };
 """
@@ -85,6 +94,13 @@ observed.push(state());
 buttons[0].click();
 buttons[1].click();
 observed.push(state());
+only[1].click();
+observed.push(state());
+controls['changes-only'].checked = true;
+controls['changes-only'].change();
+observed.push(state());
+controls.reset.click();
+observed.push(state());
 console.log(JSON.stringify(observed));
 """
         script = page.rsplit("<script>", 1)[1].split("</script>", 1)[0]
@@ -98,7 +114,20 @@ console.log(JSON.stringify(observed));
             [["", False], ["", False]],
             [["none", True], ["", False]],
             [["", False], ["none", True]],
+            [["none", True], ["", False]],
+            [["none", True], ["none", True]],
+            [["", False], ["", False]],
         ])
+
+    def test_long_scope_and_source_check_limits_stay_visible_outside_the_diagram(self):
+        raw = manifest()
+        raw["scope"] = "Included paths. " * 25 + "Excluded <generated> & dynamic inputs."
+        data = renderer.validate_manifest(raw)
+        page = renderer.render_html(data, renderer.render_svg(data), checked={"before"})
+        coverage = page.split('<details class="coverage">', 1)[1].split("</details>", 1)[0]
+        self.assertIn("Excluded &lt;generated&gt; &amp; dynamic inputs.", coverage)
+        self.assertIn("Before</b> · Source references checked", coverage)
+        self.assertIn("After</b> · Schema only", coverage)
 
     def test_marker_tooltips_keep_local_anchors_and_bound_the_visible_knot_list(self):
         raw = grouped_manifest()
