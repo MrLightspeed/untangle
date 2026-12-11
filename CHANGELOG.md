@@ -9,6 +9,10 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ### Added
 
+- Trace calls within a file with `function_paths`. Supply a source root to check
+  each function's declaration line against the snapshot.
+- Highlight matching routes in the HTML map. Grouped routes show how many files
+  match the search out of the total.
 - Export the manifest structure with `--input-schema` and include a versioned
   verification report with `--check --json --report`.
 - Link subsystem maps with `--subsystem` and count shared evidence once.
@@ -21,6 +25,10 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ### Changed
 
+- Use the full canvas for read-only maps and label the missing after snapshot
+  **AFTER NOT RUN**.
+- Split large directories into feature groups when space permits. Shared files
+  still appear once in the inventory.
 - Split the renderer into standard-library modules alongside the existing
   `scripts/render_map.py` entry point. Install the entire skill directory.
 - Leave `after: null` for read-only audits. Report an observed result that
@@ -31,6 +39,10 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ### Fixed
 
+- Include files reached through matching function paths or evidence notes in
+  search results. Count each file once per snapshot.
+- Hide function paths for unchanged connections when **Changed wires only** is
+  selected.
 - Preserve concurrent writes detected after output preflight. Keep generated
   evidence within the renderer's input limit.
 - Route long handoffs around intermediate cards, show the full scope in HTML,
