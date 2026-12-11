@@ -11,6 +11,7 @@ from .manifest import (
     MAX_EVIDENCE_PER_EDGE,
     MAX_FEATURES,
     MAX_FILES,
+    MAX_FUNCTION_PATHS,
     MAX_INPUT_BYTES,
     MAX_KNOTS,
     MAX_LOCATIONS_PER_KNOT,
@@ -109,12 +110,23 @@ _EDGE = _object({
     "file": _PATH,
     "evidence": _array(_EDGE_EVIDENCE, MAX_EVIDENCE_PER_EDGE, minimum=1),
 })
+_FUNCTION_PATH_STEP = _object({
+    "name": _text(120),
+    "line": _POSITIVE_INTEGER,
+    "code": _text(1_000, pattern=r"^[^\r\n]+$"),
+})
+_FUNCTION_PATH = _object({
+    "feature": _text(200),
+    "file": _PATH,
+    "steps": _array(_FUNCTION_PATH_STEP, 6, minimum=2),
+})
 _SNAPSHOT = _object({
     "revision": _text(300),
     "coverage": _text(2_000),
     "files": _array(_PATH, MAX_FILES, unique=True),
     "edges": _array(_EDGE, MAX_EDGES),
-})
+    "function_paths": _array(_FUNCTION_PATH, MAX_FUNCTION_PATHS),
+}, required=("revision", "coverage", "files", "edges"))
 _FEATURE = _object({"id": _text(200), "label": _text(400)})
 _KNOT = _object({
     "id": _POSITIVE_INTEGER,
@@ -172,13 +184,17 @@ _REPORT_DECLARED_COUNTS_SCHEMA = _object({
     "baseline_knot_locations": {"type": "integer", "minimum": 0},
     "comparison_excerpts": {"type": "integer", "minimum": 0},
     "unique_source_files": {"type": "integer", "minimum": 0},
-})
+    "function_paths": {"type": "integer", "minimum": 0},
+    "function_path_steps": {"type": "integer", "minimum": 0},
+}, required=("snapshot_files", "feature_file_edges", "edge_evidence", "baseline_knot_locations", "comparison_excerpts", "unique_source_files"))
 _REPORT_VERIFIED_COUNTS_SCHEMA = _object({
     "edge_evidence": {"type": "integer", "minimum": 0},
     "baseline_knot_locations": {"type": "integer", "minimum": 0},
     "comparison_excerpts": {"type": "integer", "minimum": 0},
     "unique_source_files": {"type": "integer", "minimum": 0},
-})
+    "function_paths": {"type": "integer", "minimum": 0},
+    "function_path_steps": {"type": "integer", "minimum": 0},
+}, required=("edge_evidence", "baseline_knot_locations", "comparison_excerpts", "unique_source_files"))
 _REPORT_PHASE = _object({
     "status": {"enum": ["checked", "not-checked", "not-applicable"]},
     "source_root_supplied": {"type": "boolean"},
@@ -224,7 +240,11 @@ _EMPTY_VERIFIED_COUNTS = {
 
 
 def _verified_counts(declared: dict[str, int]) -> dict[str, int]:
-    return {name: declared[name] for name in _EMPTY_VERIFIED_COUNTS}
+    result = {name: declared[name] for name in _EMPTY_VERIFIED_COUNTS}
+    for name in ("function_paths", "function_path_steps"):
+        if name in declared:
+            result[name] = declared[name]
+    return result
 
 
 def _declared_counts(data: dict[str, Any], phase: str) -> dict[str, int]:
@@ -244,8 +264,11 @@ def _declared_counts(data: dict[str, Any], phase: str) -> dict[str, int]:
         if "comparison" in knot:
             snippets = knot["comparison"][phase]["snippets"]
             references.update(snippet["path"] for snippet in snippets)
+    function_paths = snapshot.get("function_paths")
+    if function_paths is not None:
+        references.update(path["file"] for path in function_paths)
 
-    return {
+    result = {
         "snapshot_files": len(snapshot["files"]),
         "feature_file_edges": len(snapshot["edges"]),
         "edge_evidence": sum(len(edge["evidence"]) for edge in snapshot["edges"]),
@@ -257,6 +280,10 @@ def _declared_counts(data: dict[str, Any], phase: str) -> dict[str, int]:
         ),
         "unique_source_files": len(references),
     }
+    if "function_paths" in snapshot:
+        result["function_paths"] = len(snapshot["function_paths"])
+        result["function_path_steps"] = sum(len(path["steps"]) for path in snapshot["function_paths"])
+    return result
 
 
 def build_verification_report(
@@ -296,6 +323,10 @@ def build_verification_report(
             claim = snapshot["revision"]
             declared = _declared_counts(data, phase)
             verified = _verified_counts(declared) if supplied else dict(_EMPTY_VERIFIED_COUNTS)
+            if "function_paths" in snapshot:
+                limitations.add(
+                    "Function path checks verify cited source lines but do not establish that the listed functions call each other."
+                )
             if not supplied:
                 limitations.add(
                     f"The {phase} snapshot received schema validation only; no {phase} source root was supplied."

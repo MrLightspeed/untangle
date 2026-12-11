@@ -81,21 +81,28 @@ def _render_panel(
     data: dict[str, Any],
     file_groups: list[dict[str, Any]],
     feature_lookup: dict[str, int],
+    *,
+    width: int = 780,
 ) -> str:
-    width = 780
-    readable = len(file_groups) <= 8 and len(data["features"]) <= 8
+    wide = width > 780
+    readable = (
+        len(file_groups) <= (10 if wide else 8)
+        and len(data["features"]) <= (10 if wide else 8)
+    )
+    if snapshot is None:
+        status_x = x + width - 196
+        return (
+            '<g class="snapshot-status" aria-label="After snapshot not run">'
+            '<title>No final snapshot supplied</title>'
+            f'<rect x="{status_x}" y="139" width="178" height="28" rx="6" fill="#111a28" stroke="#536174" stroke-dasharray="5 3"/>'
+            + _svg_text(status_x + 89, 157, "AFTER NOT RUN", 11, "#c4d0de", "700", 'text-anchor="middle" letter-spacing="1"')
+            + "</g>"
+        )
+
     panel_y = 128
     parts = [f'<g class="snapshot-panel" aria-label="{_escape(title)} snapshot">',
              f'<rect x="{x}" y="{panel_y}" width="{width}" height="530" rx="14" fill="#0c1420" stroke="#243247"/>']
     parts.append(_svg_text(x + 18, 154, title.upper(), 13, "#97abc3", "700", 'letter-spacing="1.5"'))
-    if snapshot is None:
-        parts.append(_svg_text(x + 18, 181, "No final snapshot supplied · after work was not run", 14, "#c4d0de", "600"))
-        parts.append(f'<rect x="{x + 26}" y="232" width="{width - 52}" height="366" rx="14" fill="#111a28" stroke="#3b4757" stroke-dasharray="7 7"/>')
-        parts.append(_svg_text(x + width / 2, 390, "AFTER NOT RUN", 24, "#bac5d2", "700", 'text-anchor="middle" letter-spacing="2"'))
-        parts.append(_svg_text(x + width / 2, 420, "No graph is inferred for a missing after snapshot.", 13, "#8796a8", "400", 'text-anchor="middle"'))
-        parts.append(_svg_text(x + width / 2, 444, "The evidence manifest keeps after = null.", 12, "#718095", "400", 'text-anchor="middle"'))
-        parts.append("</g>")
-        return "".join(parts)
 
     parts.append(_svg_text(x + 18, 180, "Revision: " + _truncate(snapshot["revision"], 82), 11, "#dce6f2", "500"))
     parts.append(f'<title>{_escape(snapshot["revision"])}</title>')
@@ -107,6 +114,13 @@ def _render_panel(
 
     graph_top, graph_bottom = (258.0 if readable else 244.0), 624.0
     feature_ys = _positions(len(data["features"]), graph_top, graph_bottom)
+    feature_node_height = 48 if readable else 20
+    file_node_height = 36 if readable else 20
+    if wide:
+        feature_pitch = (graph_bottom - graph_top) / max(1, len(feature_ys) - 1)
+        file_pitch = (graph_bottom - graph_top) / max(1, len(file_groups) - 1)
+        feature_node_height = min(40 if readable else 20, feature_pitch - 4)
+        file_node_height = min(32 if readable else 20, file_pitch - 4)
     active_files = set(snapshot["files"])
     visible_group_members = [
         [path for path in group["members"] if path in active_files]
@@ -135,8 +149,8 @@ def _render_panel(
                     knot_feature_fallbacks[feature_lookup[feature_id]].add(knot["id"])
 
     feature_x = x + 16
-    feature_w = 196 if readable else 166
-    file_w = 252 if readable else 180
+    feature_w = 310 if wide and readable else 196 if readable else 166
+    file_w = 360 if wide and readable else 252 if readable else 180
     file_x = x + width - file_w - 18
     pair_counts: dict[tuple[int, int], int] = defaultdict(int)
     for edge in snapshot["edges"]:
@@ -173,20 +187,24 @@ def _render_panel(
         color = FEATURE_COLORS[feature_index]
         label = _truncate(feature["label"], 23)
         parts.append(f'<g class="diagram-feature" data-feature-index="{feature_index}"><title>{_escape(feature["label"])}</title>')
-        node_height = 48 if readable else 20
-        parts.append(f'<rect x="{feature_x}" y="{y - node_height / 2:.1f}" width="{feature_w}" height="{node_height}" rx="5" fill="#152435" stroke="{color}" stroke-width="1.4"/>')
+        parts.append(f'<rect x="{feature_x}" y="{y - feature_node_height / 2:.1f}" width="{feature_w}" height="{feature_node_height:g}" rx="5" fill="#152435" stroke="{color}" stroke-width="1.4"/>')
         parts.append(f'<circle cx="{feature_x + 9}" cy="{y:.1f}" r="3.2" fill="{color}"/>')
         if knot_feature_fallbacks[feature_index]:
             reserved = _marker_span(knot_feature_fallbacks[feature_index], readable)
             limit = max(5, int((feature_w - reserved - 28) / (8.25 if readable else 5.5)))
             label = _truncate(feature["label"], limit)
         if readable and not knot_feature_fallbacks[feature_index]:
-            lines = textwrap.wrap(_truncate(feature["label"], 38), width=20)
+            wrap_width = 28 if wide else 20
+            label_width = 54 if wide else 38
+            lines = textwrap.wrap(_truncate(feature["label"], label_width), width=wrap_width)
             if len(lines) > 2:
-                lines = [lines[0], _truncate(" ".join(lines[1:]), 20)]
-            first_y = y + 5 if len(lines) == 1 else y - 3
-            for line_index, line in enumerate(lines):
-                parts.append(_svg_text(feature_x + 17, first_y + 18 * line_index, line, 15, "#edf4fb", "600"))
+                lines = [lines[0], _truncate(" ".join(lines[1:]), wrap_width)]
+            if wide and feature_node_height < 38:
+                parts.append(_svg_text(feature_x + 17, y + 5, _truncate(feature["label"], 34), 16, "#edf4fb", "600"))
+            else:
+                first_y = y + 5 if len(lines) == 1 else y - 3
+                for line_index, line in enumerate(lines):
+                    parts.append(_svg_text(feature_x + 17, first_y + 18 * line_index, line, 17 if wide else 15, "#edf4fb", "600"))
         else:
             parts.append(_svg_text(feature_x + 17, y + (5 if readable else 3.6), label, 15 if readable else 10, "#edf4fb", "600"))
         parts.append("</g>")
@@ -205,32 +223,42 @@ def _render_panel(
             limit = max(5, int((file_w - marker_width - 20) / (9.35 if readable else 5.2)))
             label = _file_label(members[0], limit)
         elif knot_file_ids[group_index]:
-            label = f'{_truncate(group["label"], 12)} · {len(members)} file' + ("s" if len(members) != 1 else "")
+            if wide and readable:
+                limit = max(12, min(32, int((file_w - marker_width - 84) / 7)))
+            else:
+                limit = 12
+            label = f'{_truncate(group["label"], limit)} · {len(members)} file' + ("s" if len(members) != 1 else "")
         elif len(group["members"]) == 1 and not group["key"].startswith("dir:"):
-            label = _file_label(members[0], 29)
+            label = _file_label(members[0], 44 if wide and readable else 29)
         else:
-            label = f'{_truncate(group["label"], 23)} · {len(members)} file' + ("s" if len(members) != 1 else "")
+            limit = 38 if wide and readable else 23
+            label = f'{_truncate(group["label"], limit)} · {len(members)} file' + ("s" if len(members) != 1 else "")
         parts.append(f'<g class="diagram-file" data-file-group-index="{group_index}"><title>{_escape("; ".join(members))}</title>')
-        node_height = 36 if readable else 20
-        parts.append(f'<rect x="{file_x}" y="{y - node_height / 2:.1f}" width="{file_w}" height="{node_height}" rx="5" fill="#111d2b" stroke="#60738b" stroke-width="1"/>')
-        parts.append(_svg_text(file_x + 8, y + (6 if readable else 3.5), label, 17 if readable else 9.5, "#cfdae7", "500"))
+        parts.append(f'<rect x="{file_x}" y="{y - file_node_height / 2:.1f}" width="{file_w}" height="{file_node_height:g}" rx="5" fill="#111d2b" stroke="#60738b" stroke-width="1"/>')
+        parts.append(_svg_text(file_x + 8, y + (6 if readable else 3.5), label, 16 if wide and readable else 17 if readable else 9.5, "#cfdae7", "500"))
         parts.append("</g>")
         if knot_file_ids[group_index]:
             parts.append(_svg_knot_markers(
                 knot_file_ids[group_index], knot_lookup, after, set(members), file_x + file_w - marker_width - 4, y, readable,
             ))
 
-    if len(set(path for group in file_groups for path in group["members"])) > 18:
-        parts.append(_svg_text(x + 18, 645, "Folder nodes group files; counts belong to this snapshot.", 9, "#8d9db1"))
     parts.append("</g>")
     return "".join(parts)
 
 
 def render_wiring_svg(data: dict[str, Any]) -> str:
     feature_lookup = _feature_indices(data["features"])
-    file_groups, grouped = _union_groups(data["before"], data["after"])
-    before_panel = _render_panel(data["before"], "Before · observed baseline", 16, data, file_groups, feature_lookup)
-    after_panel = _render_panel(data["after"], "After · observed final state", 804, data, file_groups, feature_lookup)
+    file_groups, grouped = _union_groups(data["before"], data["after"], data["features"])
+    read_only = data["after"] is None
+    panel_width = 1568 if read_only else 780
+    before_panel = _render_panel(
+        data["before"], "Before · observed baseline", 16, data, file_groups, feature_lookup,
+        width=panel_width,
+    )
+    after_panel = _render_panel(
+        data["after"], "After · observed final state", 16 if read_only else 804, data,
+        file_groups, feature_lookup, width=panel_width if read_only else 780,
+    )
     status_counts = {status: sum(knot["status"] == status for knot in data["knots"]) for status in sorted(STATUSES)}
     status_line = "Knot status: " + " · ".join(f"{status} {count}" for status, count in status_counts.items())
     parts = [
@@ -275,10 +303,12 @@ def render_wiring_svg(data: dict[str, Any]) -> str:
             parts.append(_svg_text(base_x + 2, 715, lower, 8, "#a5b4c7", "400"))
 
     if grouped:
-        footer = "Folder nodes use shared before/after groups; full paths, edges and evidence remain searchable in untangle.html."
+        footer = "Folder and feature groups count files per snapshot. Search the HTML for full paths and evidence."
     else:
         footer = "Full paths and evidence are in untangle.html. Coverage is supplied by the manifest; this renderer does not certify code truth or completeness."
-    parts.append(_svg_text(22, 748, footer + " Dashed routes contain snapshot-specific connections.", 8, "#8796a8", "400"))
+    if not read_only:
+        footer += " Dashed routes contain snapshot-specific connections."
+    parts.append(_svg_text(22, 748, footer, 8, "#8796a8", "400"))
     parts.append("</svg>")
     return "\n".join(parts)
 
@@ -376,6 +406,52 @@ def _embed_route(knot: dict[str, Any], path_id: str, y: float) -> tuple[str, flo
 
 
 def render_svg(data: dict[str, Any]) -> str:
+    """Keep the original wiring or comparison at full scale above optional call paths."""
+    diagram = _main_diagram(data)
+    rows = [(phase, path) for phase in ("before", "after")
+            for path in (data[phase] or {}).get("function_paths", [])]
+    if not rows:
+        return diagram
+    indices = _feature_indices(data["features"])
+    top = int(diagram.split('height="', 1)[1].split('"', 1)[0])
+    height = top + 100 + 154 * len(rows)
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="comparison" width="1600" height="{height}" '
+        f'viewBox="0 0 1600 {height}" role="img">',
+        f'<title>{_escape(data["title"])} · Wiring and function paths</title>',
+        f'<rect width="1600" height="{height}" fill="#070c14"/>',
+        diagram,
+        _svg_text(32, top + 40, "Function paths", 26, "#f2f6fb", "700"),
+        _svg_text(32, top + 68, "Arrows show calls traced by the author. Line numbers point to declarations.", 17, "#bbcbdc"),
+    ]
+    for row, (phase, path) in enumerate(rows):
+        index = indices[path["feature"]]
+        color = FEATURE_COLORS[index]
+        label = data["features"][index]["label"]
+        y = top + 108 + row * 154
+        parts.append(f'<g class="function-path"><title>{_escape(label)} · {_escape(path["file"])}</title>')
+        heading = f'{phase.upper()}  /  {_truncate(label, 42)}  /  {_file_label(path["file"], 76)}'
+        parts.append(_svg_text(32, y, heading, 18, color, "700"))
+        stride = 1576 / len(path["steps"])
+        width = stride - 40
+        for i, step in enumerate(path["steps"]):
+            x = 32 + stride * i
+            if i:
+                parts.append(_svg_text(x - 33, y + 69, "→", 26, color))
+            parts.append(f'<g><title>{_escape(step["code"])}</title>')
+            parts.append(f'<rect x="{x:.1f}" y="{y + 14}" width="{width:.1f}" height="96" rx="9" fill="#111d2b" stroke="#34445b"/>')
+            limit = int((width - 26) / 10)
+            name = _truncate(step["name"], 2 * limit)
+            for line, start in enumerate(range(0, len(name), limit)):
+                parts.append(_svg_text(x + 12, y + 42 + 21 * line, name[start:start + limit], 16,
+                                       extra='style="font-family:Consolas,monospace"'))
+            parts.append(_svg_text(x + 12, y + 93, f'Line {step["line"]}', 15, color))
+            parts.append('</g>')
+        parts.append('</g>')
+    return "\n".join([*parts, "</svg>"])
+
+
+def _main_diagram(data: dict[str, Any]) -> str:
     """Explain supplied source changes, falling back to the wiring map for legacy evidence."""
     comparisons = _comparison_knots(data)
     if not comparisons:

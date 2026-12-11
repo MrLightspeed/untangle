@@ -23,7 +23,21 @@ def _coverage(data: dict, phase: str) -> dict:
     pairs = {(edge["feature"], edge["file"]) for edge in snapshot["edges"]}
     citations = {(record["path"], record["line"]) for edge in snapshot["edges"]
                  for record in edge["evidence"]}
-    return {"files": files, "pairs": pairs, "citations": citations}
+    result = {"files": files, "pairs": pairs, "citations": citations}
+    if "function_paths" in snapshot:
+        function_paths = {
+            (path["feature"], path["file"], tuple(
+                (step["name"], step["line"], step["code"]) for step in path["steps"]
+            ))
+            for path in snapshot["function_paths"]
+        }
+        result["function_paths"] = function_paths
+        result["function_path_steps"] = {
+            (path_identity, index)
+            for path_identity in function_paths
+            for index in range(len(path_identity[2]))
+        }
+    return result
 
 
 def _totals(sets: dict) -> dict:
@@ -74,9 +88,12 @@ def collect_views(views: list[dict], checked: set[str]) -> dict:
 
 
 def _counts(counts: dict) -> str:
-    return (f'{counts["files"]} files · {counts["pairs"]} feature/file pairs · '
-            f'{counts["citations"]} distinct edge citations · '
-            f'{counts["files_without_edges"]} files without edges')
+    value = (f'{counts["files"]} files · {counts["pairs"]} feature/file pairs · '
+             f'{counts["citations"]} distinct edge citations · '
+             f'{counts["files_without_edges"]} files without edges')
+    if "function_paths" in counts:
+        value += f' · {counts["function_paths"]} function paths / {counts["function_path_steps"]} steps'
+    return value
 
 
 def render_overview(index: dict) -> str:

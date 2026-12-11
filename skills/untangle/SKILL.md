@@ -14,8 +14,8 @@ description:
 Map how features connect to files and identify code that is difficult to change
 or test. Deliver an HTML wiring map with source evidence before editing. For an
 authorized refactor, preserve behavior, work on a new local branch, and verify
-each correction. Finish with one comparison image showing the observed baseline
-on the left and, after authorized work, the observed final state on the right.
+each correction. Use the full image for a read-only baseline. After authorized
+work, show the observed baseline and final state side by side.
 
 ## Scope and modes
 
@@ -208,12 +208,13 @@ proof/authority blocker. Do not promise a repository is free of all complexity.
   numbers and make actual added or removed routes visible. Keep unchanged
   connections in view. Place each numbered knot's close-up and explanation below
   the main diagram so readers can connect the detail to the whole map.
-- Preserve the original baseline. In read-only mode, keep `after: null` and show
-  the right panel as not performed. For authorized work, fill `after` from the
-  observed final code, including partial completion or rollback. If an observed
-  final state matches the baseline, report it as unchanged. Keep feature IDs,
-  colors, ordering, scope, and grouping comparable across both panels. A useful
-  abstraction may add a file or wire; fewer wires are not the success criterion.
+- Preserve the original baseline. In read-only mode, keep `after: null` and
+  label the full-width baseline with the missing after state. For authorized
+  work, fill `after` from the observed final code, including partial completion
+  or rollback. If an observed final state matches the baseline, report it as
+  unchanged. Keep feature IDs, colors, ordering, scope, and grouping comparable
+  across both panels. A useful abstraction may add a file or wire; fewer wires
+  are not the success criterion.
 - Explain each changed knot with matched source excerpts from both revisions:
   what responsibility moved, why the new owner helps, and which observable
   behavior the checks preserve. Add its `comparison` record as described in
@@ -231,9 +232,13 @@ proof/authority blocker. Do not promise a repository is free of all complexity.
   colors. Keep path identities and order comparable. Distinguish these data-flow
   diagrams from the feature/file map and from module dependency graphs; do not
   invent removed calls or fewer connections to make a cleaner after image.
-- Regenerate the HTML and **one side-by-side comparison image**. The renderer
-  provides `comparison.svg`; capture that actual image as `comparison.png` with
-  an available supported browser when possible. Never use generative imagery to
+- For a large module, trace important calls within the file. Use the optional
+  `function_paths` records in [map-contract.md](references/map-contract.md) to
+  show the functions in order with their declaration lines. Check each call site
+  before drawing an arrow.
+- Regenerate the HTML and **one wiring image**. The renderer provides
+  `comparison.svg`; capture that actual image as `comparison.png` with an
+  available supported browser when possible. Never use generative imagery to
   invent evidence. Inspect the image for clipped labels, misleading
   simplification, and readable red knot numbers. Keep unresolved knots red;
   fixed knots retain their identity with a distinct resolved status. The SVG

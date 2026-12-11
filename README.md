@@ -34,7 +34,9 @@ Use Untangle to map this repository in read-only mode.
 ```
 
 Expect an HTML wiring map (`untangle.html`) and a ranked list of knots with
-source locations.
+source locations. A read-only map uses the full width for the baseline. Large
+folders can split by feature. For a busy module, ask the agent to
+[trace calls inside one file](skills/untangle/references/map-contract.md#trace-calls-inside-one-file).
 
 ### Before and after
 
