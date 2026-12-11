@@ -3,12 +3,14 @@
 import json
 import subprocess
 import unittest
+from html.parser import HTMLParser
 from xml.etree import ElementTree as ET
 
 from contributor_runtimes import runtime_commands
 from test_render_comparison import (
     SVG_NS,
     elements_by_class,
+    html_overview_svg,
     manifest,
     renderer,
     snapshot_panels,
@@ -22,6 +24,133 @@ def grouped_manifest():
     for phase in ("before", "after"):
         raw[phase]["files"] = [*raw[phase]["files"], *extra_files]
     return raw
+
+
+def dataset(attrs):
+    result = {}
+    for name, value in attrs.items():
+        if name.startswith("data-"):
+            first, *rest = name[5:].split("-")
+            result[first + "".join(part.title() for part in rest)] = value
+    return result
+
+
+class FilterRecords(HTMLParser):
+    """Read the renderer's actual record keys and searchable text, including nested lists."""
+
+    groups = {"edge-record": "edges", "file-record": "files", "function-path": "paths"}
+
+    def __init__(self):
+        super().__init__()
+        self.records = {key: [] for key in self.groups.values()}
+        self.tag = None
+        self.depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if self.tag is not None:
+            if tag == self.tag:
+                self.depth += 1
+            return
+        attrs = dict(attrs)
+        group = self.groups.get(attrs.get("class"))
+        if group:
+            self.tag = tag
+            self.depth = 1
+            self.row = dict(dataset(attrs), text="")
+            self.records[group].append(self.row)
+
+    def handle_data(self, data):
+        if self.tag is not None:
+            self.row["text"] += data
+
+    def handle_endtag(self, tag):
+        if tag == self.tag:
+            self.depth -= 1
+            if not self.depth:
+                self.tag = None
+
+
+def interaction_model(data, page):
+    records = FilterRecords()
+    records.feed(page)
+    records.close()
+    panels = []
+    for panel in elements_by_class(ET.fromstring(html_overview_svg(page)), "g", "snapshot-panel"):
+        panels.append({
+            name: [
+                dict(dataset(node.attrib), label=node.findtext(f"{{{SVG_NS}}}text") or "")
+                for node in elements_by_class(panel, "g", name)
+            ]
+            for name in ("diagram-wire", "diagram-feature", "diagram-file")
+        })
+    return {**records.records, "panels": panels, "featureCount": len(data["features"])}
+
+
+def run_interactions(runtime, page, model, assertions):
+    setup = """const model = MODEL_DATA;
+const make = attrs => {
+  const node = {
+    dataset: attrs, style: {}, hidden: false, textContent: attrs.text || '',
+    label: {textContent: attrs.label || ''},
+    classList: {
+      toggle(name, active) {
+        this[name] = Boolean(active);
+      },
+    },
+    addEventListener(type, callback) { this[type] = callback; },
+    setAttribute() {},
+    querySelector(selector) {
+      return selector === 'text' ? this.label : {dataset: {}};
+    },
+    querySelectorAll() { return []; },
+  };
+  return node;
+};
+const panels = model.panels.map(panel => {
+  const groups = Object.fromEntries(Object.entries(panel).map(([name, elements]) => [
+    '.' + name, elements.map(make),
+  ]));
+  return {querySelectorAll: selector => groups[selector] || []};
+});
+const buttons = Array.from({length: model.featureCount}, (_, index) =>
+  make({featureIndex: String(index)}));
+const only = buttons.map(button => ({
+  dataset: button.dataset,
+  addEventListener(type, callback) { this[type] = callback; },
+  setAttribute() {},
+}));
+const edges = model.edges.map(make);
+const files = model.files.map(make);
+const paths = model.paths.map(make);
+const controls = {};
+const control = id => controls[id] ||= {
+  value: '', checked: false, open: false, hidden: false, textContent: '',
+  addEventListener(type, callback) { this[type] = callback; },
+};
+globalThis.document = {
+  getElementById: control,
+  querySelectorAll: selector => ({
+    'svg .snapshot-panel': panels,
+    '.feature-filter': buttons,
+    '.isolate': only,
+    '.edge-record': edges,
+    '.knot-record': [],
+    '.change-record': [],
+    '.file-record': files,
+    '.function-path': paths,
+    'svg .svg-knot-badge[data-knot-ids]': [],
+  })[selector] || [],
+};
+"""
+    script = page.rsplit("<script>", 1)[1].split("</script>", 1)[0]
+    source = setup.replace("MODEL_DATA", json.dumps(model)) + script + assertions
+    result = subprocess.run(
+        [runtime, "-"], input=source, capture_output=True, check=False,
+        encoding="utf-8", timeout=15,
+    )
+    if result.returncode:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout)
 
 
 class RenderInteractionTests(unittest.TestCase):
@@ -47,7 +176,7 @@ class RenderInteractionTests(unittest.TestCase):
             local = elements_by_class(panel, "g", "svg-knot-badge")[0]
             self.assertIn("source/orders.py", local.findtext(f"{{{SVG_NS}}}title"))
 
-    def test_feature_filter_hides_grouped_count_and_dims_only_the_unconnected_snapshot(self):
+    def test_feature_filter_hides_excluded_wires_and_highlights_selected_wires(self):
         runtimes = dict(runtime_commands())
         runtime = runtimes.get("Bun") or runtimes.get("Node")
         if runtime is None:
@@ -61,56 +190,25 @@ class RenderInteractionTests(unittest.TestCase):
         before, after = snapshot_panels(ET.fromstring(svg))
         grouped_wire, = elements_by_class(before, "g", "diagram-wire")
         self.assertEqual(grouped_wire.findtext(f"{{{SVG_NS}}}text"), "x2")
-
         self.assertIn('data-wire="BEFORE-0-0" data-changed="1"', page)
         self.assertIn('data-wire="AFTER-1-0" data-changed="1"', page)
 
-        def panel_model(panel):
-            return {
-                name: [element.attrib for element in elements_by_class(panel, "g", name)]
-                for name in ("diagram-wire", "diagram-feature", "diagram-file")
-            }
-
-        # Execute the generated event handler with only the DOM surface it uses.
-        setup = """
-const panels = PANEL_DATA.map(panel => {
-  const groups = Object.fromEntries(Object.entries(panel).map(([name, elements]) => [
-    '.' + name, elements.map(attrs => ({
-      dataset: {
-        featureIndex: attrs['data-feature-index'],
-        fileGroupIndex: attrs['data-file-group-index'],
-      },
-      style: {},
-      classList: {toggle(name, active) { this[name] = active; }},
-    })),
-  ]));
-  return {querySelectorAll: selector => groups[selector]};
+        model = interaction_model(data, page)
+        assertions = r"""
+const state = () => panels.map(panel => {
+  const wire = panel.querySelectorAll('.diagram-wire')[0];
+  const file = panel.querySelectorAll('.diagram-file')[0];
+  const features = panel.querySelectorAll('.diagram-feature').map(node => [
+    node.dataset.featureIndex, node.style.display,
+  ]);
+  return [
+    wire.style.display,
+    Boolean(wire.classList['is-highlight']),
+    Boolean(wire.classList['is-dim']),
+    Boolean(file.classList['is-dim']),
+    features,
+  ];
 });
-const buttons = ['0', '1'].map(featureIndex => ({
-  dataset: {featureIndex},
-  addEventListener(type, callback) { this[type] = callback; },
-  setAttribute() {},
-}));
-const controls = {};
-const only = buttons.map(button => ({...button}));
-const edges = [{dataset:{featureIndex:'0', wire:'BEFORE-0-0', changed:'1'}},
-               {dataset:{featureIndex:'1', wire:'AFTER-1-0', changed:'0'}}];
-globalThis.document = {
-  getElementById: id => controls[id] ??= {value: '', checked: false,
-    addEventListener(type, callback) { this[type] = callback; }},
-  querySelectorAll: selector => ({
-    'svg .snapshot-panel': panels,
-    '.feature-filter': buttons,
-    '.isolate': only,
-    '.edge-record': edges,
-  })[selector] ?? [],
-};
-"""
-        assertions = """
-const state = () => panels.map(panel => [
-  panel.querySelectorAll('.diagram-wire')[0].style.display,
-  panel.querySelectorAll('.diagram-file')[0].classList['is-dim'],
-]);
 const observed = [state()];
 buttons[0].click();
 observed.push(state());
@@ -126,21 +224,130 @@ controls.reset.click();
 observed.push(state());
 console.log(JSON.stringify(observed));
 """
-        script = page.rsplit("<script>", 1)[1].split("</script>", 1)[0]
-        setup = setup.replace("PANEL_DATA", json.dumps([panel_model(before), panel_model(after)]))
-        result = subprocess.run(
-            [runtime, "-e", setup + script + assertions],
-            capture_output=True, check=False, encoding="utf-8", timeout=15,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [
-            [["", False], ["", False]],
-            [["none", True], ["", False]],
-            [["", False], ["none", True]],
-            [["none", True], ["", False]],
-            [["none", True], ["none", True]],
-            [["", False], ["", False]],
+        all_features = [["0", ""], ["1", ""]]
+        checkout = [["0", ""], ["1", "none"]]
+        lookup = [["0", "none"], ["1", ""]]
+        initial = ["", False, False, False, all_features]
+        checkout_only = [["", True, False, False, checkout], ["none", False, False, True, checkout]]
+        lookup_only = [["none", False, False, True, lookup], ["", True, False, False, lookup]]
+        self.assertEqual(run_interactions(runtime, page, model, assertions), [
+            [initial, initial], lookup_only, checkout_only, lookup_only, lookup_only, [initial, initial],
         ])
+
+    def test_search_matches_function_and_evidence_files_in_grouped_totals(self):
+        runtimes = dict(runtime_commands())
+        runtime = runtimes.get("Bun") or runtimes.get("Node")
+        if runtime is None:
+            self.skipTest("A JavaScript runtime is needed to exercise map search")
+        for baseline in (True, False):
+            with self.subTest(baseline=baseline):
+                raw = grouped_manifest()
+                for phase in ("before", "after"):
+                    raw[phase]["edges"].extend(
+                        {
+                            "feature": "checkout",
+                            "file": f"support/module{index}.py",
+                            "evidence": [{
+                                "path": f"support/module{index}.py",
+                                "line": index + 1,
+                                "note": "Cache witness" if phase == "before" and index == 8 else "Support route evidence",
+                                "kind": "direct",
+                            }],
+                        }
+                        for index in range(15)
+                    )
+                    raw[phase]["function_paths"] = [{
+                        "feature": "checkout",
+                        "file": "support/module3.py",
+                        "steps": [
+                            {"name": "locate_cache", "line": 3, "code": "def locate_cache():"},
+                            {"name": "load_cache", "line": 7, "code": "def load_cache():"},
+                        ],
+                    }]
+                if baseline:
+                    raw["after"] = None
+                    del raw["knots"][0]["comparison"]
+                data = renderer.validate_manifest(raw)
+                svg = renderer.render_svg(data)
+                page = renderer.render_html(data, svg)
+                rendered_svg = ET.fromstring(svg)
+                before = elements_by_class(rendered_svg, "g", "snapshot-panel")[0]
+                support_wire = next(
+                    wire for wire in elements_by_class(before, "g", "diagram-wire")
+                    if wire.get("data-edge-count") == "15"
+                )
+                self.assertEqual(support_wire.get("data-edge-count"), "15")
+                self.assertIn(
+                    'data-snapshot="before" data-file-path="support/module3.py"',
+                    page,
+                )
+                self.assertNotIn("is-highlight", svg)
+                self.assertNotIn("is-dim", svg)
+
+                model = interaction_model(data, page)
+                assertions = r"""
+const search = controls['map-search'];
+const view = () => ({
+  edges: edges.filter(row => !row.hidden).map(row =>
+    row.dataset.snapshot + ':' + row.dataset.filePath),
+  files: files.filter(row => !row.hidden).map(row =>
+    row.dataset.snapshot + ':' + row.dataset.filePath),
+  paths: paths.filter(row => !row.hidden).length,
+  highlights: panels.map(panel => panel.querySelectorAll('.diagram-wire')
+    .filter(wire => wire.classList['is-highlight'])
+    .map(wire => [wire.label.textContent, wire.classList['is-partial']])),
+  dimmed: panels.map(panel => panel.querySelectorAll('.diagram-wire')
+    .filter(wire => wire.classList['is-dim']).length),
+  count: controls['result-count'].textContent,
+});
+search.value = 'locate_cache';
+search.input();
+const functionSearch = view();
+search.value = 'cache witness';
+search.input();
+const evidenceSearch = view();
+let changed = null;
+if (panels.length === 2) {
+  search.value = '';
+  controls['changes-only'].checked = true;
+  controls['changes-only'].change();
+  changed = view();
+}
+controls.reset.click();
+const reset = view();
+console.log(JSON.stringify({functionSearch, evidenceSearch, changed, reset}));
+"""
+                result = run_interactions(runtime, page, model, assertions)
+                function_search = result["functionSearch"]
+                expected_function_files = [
+                    f"{phase}:support/module3.py"
+                    for phase in (["before"] if baseline else ["before", "after"])
+                ]
+                self.assertEqual(function_search["files"], expected_function_files)
+                self.assertEqual(function_search["edges"], expected_function_files)
+                self.assertEqual(function_search["paths"], len(expected_function_files))
+                self.assertIn(
+                    ["1/15", True],
+                    function_search["highlights"][0],
+                )
+                if not baseline:
+                    self.assertIn(
+                        ["1/15", True],
+                        function_search["highlights"][1],
+                    )
+                evidence_search = result["evidenceSearch"]
+                self.assertEqual(evidence_search["files"], ["before:support/module8.py"])
+                self.assertEqual(evidence_search["edges"], ["before:support/module8.py"])
+                self.assertIn(f'1 of {len(model["files"])} files', evidence_search["count"])
+                self.assertGreater(evidence_search["dimmed"][0], 0)
+                if not baseline:
+                    self.assertEqual(result["changed"]["paths"], 0)
+                    self.assertEqual(result["changed"]["edges"], [])
+                reset = result["reset"]
+                self.assertEqual(len(reset["edges"]), len(model["edges"]))
+                self.assertEqual(len(reset["files"]), len(model["files"]))
+                self.assertEqual(reset["paths"], len(model["paths"]))
+                self.assertTrue(all(not wires for wires in reset["highlights"]))
 
     def test_long_scope_and_source_check_limits_stay_visible_outside_the_diagram(self):
         raw = manifest()
