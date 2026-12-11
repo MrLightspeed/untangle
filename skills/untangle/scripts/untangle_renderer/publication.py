@@ -202,13 +202,13 @@ def _snapshot_targets(output_dir: Path, targets: dict[str, Path]) -> TargetPlan:
 
 
 def _require_expected_state(
-    path: Path, expected: os.stat_result | None, digest: bytes | None = None,
+    path: Path, expected: os.stat_result | None, digest: bytes | None = None, *, check_change_time: bool = True,
 ) -> None:
     actual = _path_identity(path)
     if expected is None:
         matches = actual is None
     else:
-        matches = actual is not None and _matches_file(path, expected)
+        matches = actual is not None and _matches_file(path, expected, check_change_time=check_change_time)
         if matches and digest is not None:
             matches = _file_digest(path) == digest
     if not matches:
@@ -219,7 +219,11 @@ def _require_expected_state(
         )
 
 
-def _verify_target_plan(output_dir: Path, plan: TargetPlan, expected=None) -> None:
+def _verify_target_plan(output_dir: Path, plan: TargetPlan, *, preview: bool = False) -> None:
+    if preview:
+        _inspect_output_dir(str(output_dir))
+        if plan.output_directory is None and _path_identity(output_dir) is None:
+            return
     if plan.output_directory is None:
         raise SafetyError(
             f"output directory did not exist during preflight: {output_dir}",
@@ -233,9 +237,8 @@ def _verify_target_plan(output_dir: Path, plan: TargetPlan, expected=None) -> No
             context=f"output directory '{output_dir}'",
             hint="Inspect the original and replacement directories before retrying.",
         )
-    states = plan.expected if expected is None else expected
     for name, target in plan.items():
-        _require_expected_state(target, states[name])
+        _require_expected_state(target, plan.expected[name], plan.digests.get(name) if preview else None)
 
 
 @contextlib.contextmanager
@@ -516,6 +519,13 @@ def _write_outputs(output_dir: Path, targets: dict[str, Path], artifacts: dict[s
     ] = {}
     installed: dict[Path, os.stat_result] = {}
     expected = dict(plan.expected)
+    # Moving or unlinking one alias also updates the inode change time on
+    # Linux. Keep checking the inode, size, mtime and bytes for such aliases.
+    linked_names = {
+        name for name, info in expected.items() if info is not None and info.st_nlink > 1
+        and any(other != name and peer is not None and os.path.samestat(info, peer)
+                for other, peer in expected.items())
+    }
     artifact_bytes = {name: content.encode("utf-8") for name, content in artifacts.items()}
     try:
         _verify_target_plan(output_dir, plan)
@@ -535,7 +545,9 @@ def _write_outputs(output_dir: Path, targets: dict[str, Path], artifacts: dict[s
                 original = expected[name]
                 if original is None:
                     continue
-                _require_expected_state(target, original, plan.digests[name])
+                _require_expected_state(
+                    target, original, plan.digests[name], check_change_time=name not in linked_names,
+                )
                 with _defer_sigint():
                     with tempfile.NamedTemporaryFile(
                         prefix=f".untangle-backup-{name}-", suffix=".tmp", dir=output_dir, delete=False
@@ -604,7 +616,7 @@ def _write_outputs(output_dir: Path, targets: dict[str, Path], artifacts: dict[s
                 continue
             recovery_identity = moved or original
             if (
-                _matches_file(backup, recovery_identity, check_change_time=moved is not None)
+                _matches_file(backup, recovery_identity, check_change_time=moved is not None and name not in linked_names)
                 and not os.path.lexists(plan[name])
             ):
                 with contextlib.suppress(OSError):
@@ -629,9 +641,10 @@ def _write_outputs(output_dir: Path, targets: dict[str, Path], artifacts: dict[s
         try:
             for name, (backup, _, _, moved) in backups.items():
                 with contextlib.suppress(OSError):
-                    if (moved is not None and _matches_file(backup, moved)
+                    check_ctime = name not in linked_names
+                    if (moved is not None and _matches_file(backup, moved, check_change_time=check_ctime)
                             and _file_digest(backup) == plan.digests[name]):
-                        _safe_remove(backup, moved)
+                        _safe_remove(backup, moved, check_change_time=check_ctime)
         finally:
             retained = [
                 f"{name} <- {backup}"
@@ -678,8 +691,8 @@ def _write_outputs(output_dir: Path, targets: dict[str, Path], artifacts: dict[s
                 print(f"render_map: preserved a changed staged file at '{path}'", file=sys.stderr)
 
 
-def _output_actions(targets: dict[str, Path]) -> list[dict[str, str]]:
+def _output_actions(targets: TargetPlan) -> list[dict[str, str]]:
     return [
-        {"path": str(targets[name]), "action": "replace" if os.path.lexists(targets[name]) else "create"}
+        {"path": str(targets[name]), "action": "replace" if targets.expected[name] is not None else "create"}
         for name in targets
     ]

@@ -268,6 +268,19 @@ try {{
             self.assertNotIn(".serena/notes.md", inventory)
             self.assertNotIn("docs/research.md", inventory)
 
+            readme = root / "README.md"
+            original = readme.read_text(encoding="utf-8")
+            (root / "guide.md").rename(root / "renamed.md")
+            stale = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(stale.returncode, 1)
+            self.assertIn("not in the repository file inventory", stale.stderr)
+            readme.write_text(original.replace("guide.md", "renamed.md"), encoding="utf-8")
+            renamed = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(renamed.returncode, 0, renamed.stderr)
+            self.assertNotIn("guide.md", json.loads(renamed.stdout))
+            self.assertIn("renamed.md", json.loads(renamed.stdout))
+            (root / "renamed.md").rename(root / "guide.md")
+
             (root / "README.md").write_text(
                 "[missing heading](guide.md#absent-heading)\n", encoding="utf-8"
             )

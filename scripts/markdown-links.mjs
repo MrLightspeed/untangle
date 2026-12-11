@@ -96,8 +96,16 @@ function repositoryFiles(root) {
     .split("\0")
     .filter(Boolean)
     .map((relative) => relative.split(path.sep).join("/"));
-  for (const relative of files) checkRegularFile(root, relative);
-  return files;
+  return files.filter((relative) => {
+    try {
+      checkRegularFile(root, relative);
+      return true;
+    } catch (error) {
+      // The Git index still lists paths deleted or renamed before staging.
+      if (error?.code === "ENOENT") return false;
+      throw error;
+    }
+  });
 }
 
 function decodeDestination(value) {

@@ -14,6 +14,16 @@ from typing import Any
 # The example checker and other file-based callers can load this entry point
 # by absolute filename, even when the skill directory is outside sys.path.
 _scripts = str(Path(__file__).resolve().parent)
+_package = Path(_scripts) / "untangle_renderer"
+if not (_package / "__init__.py").is_file():
+    raise ImportError("Missing untangle_renderer package beside render_map.py. Install the complete skill directory.")
+# A file-based caller may already have imported a different installation.
+# Never silently validate or publish with its cached modules.
+for _name, _loaded in sys.modules.copy().items():
+    if _name == "untangle_renderer" or _name.startswith("untangle_renderer."):
+        _origin = getattr(_loaded, "__file__", None)
+        if not _origin or Path(_origin).resolve().parent != _package:
+            raise ImportError("Another untangle_renderer installation is loaded. Run this skill in a separate process.")
 _previous_bytecode_setting = sys.dont_write_bytecode
 sys.dont_write_bytecode = True
 sys.path.insert(0, _scripts)
@@ -303,6 +313,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # Keep --input as a diagnosed mistake, not an abbreviation of --input-schema.
         options = arguments[:arguments.index("--")] if "--" in arguments else arguments
+        if "--help" in options or "-h" in options:
+            parser.print_help()
+            return 0
         if "--input" in options:
             raise _ArgumentFailure("unrecognized arguments: --input")
         args = parser.parse_args(arguments)
@@ -424,6 +437,8 @@ def main(argv: list[str] | None = None) -> int:
             page = render_html(data, svg, checked=set(roots))
             artifacts = {"untangle.html": page, "comparison.svg": svg + "\n",
                          "map.json": serialize_manifest(data)}
+        if args.dry_run:
+            publication._verify_target_plan(output_dir, targets, preview=True)
         actions = publication._output_actions(targets)
         if args.dry_run:
             if json_output:

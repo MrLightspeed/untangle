@@ -35,16 +35,20 @@ class RenderOverviewTests(unittest.TestCase):
     def test_overwrite_preflight_precedes_drawing(self):
         path = self.save("input.json", manifest())
         original = renderer.render_svg
-        target = self.root / "map.json"
 
         def render_while_another_writer_creates_a_file(data):
             target.write_text("concurrent edit", encoding="utf-8")
             return original(data)
 
-        with patch.object(renderer, "render_svg", side_effect=render_while_another_writer_creates_a_file):
-            result = self.run_cli(path, "--output-dir", self.root, "--overwrite", expected=2)
-        self.assertEqual(result["error"]["code"], "safety_error")
-        self.assertEqual(target.read_text(encoding="utf-8"), "concurrent edit")
+        for option in ("--overwrite", "--dry-run"):
+            with self.subTest(option=option):
+                output = self.root / option.lstrip("-")
+                output.mkdir()
+                target = output / "map.json"
+                with patch.object(renderer, "render_svg", side_effect=render_while_another_writer_creates_a_file):
+                    result = self.run_cli(path, "--output-dir", output, option, expected=2)
+                self.assertEqual(result["error"]["code"], "safety_error")
+                self.assertEqual(target.read_text(encoding="utf-8"), "concurrent edit")
 
     def test_in_place_edit_with_same_size_and_timestamp_survives_overwrite(self):
         path = self.save("input.json", manifest())

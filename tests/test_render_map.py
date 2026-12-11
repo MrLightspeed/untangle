@@ -7,6 +7,7 @@ import errno
 import importlib.util
 import io
 import json
+import shutil
 import stat
 import sys
 import unittest
@@ -65,6 +66,50 @@ def manifest():
 
 
 class RenderMapTests(unittest.TestCase):
+    def test_absolute_entry_point_does_not_reuse_another_installation(self):
+        with TemporaryFixture() as directory:
+            root = Path(directory)
+            entry = Path(renderer.__file__)
+            other = root / entry.name
+            shutil.copyfile(entry, other)
+            spec = importlib.util.spec_from_file_location("other_entry", other)
+            with self.assertRaisesRegex(ImportError, "Missing untangle_renderer"):
+                spec.loader.exec_module(importlib.util.module_from_spec(spec))
+            shutil.copytree(entry.parent / "untangle_renderer", root / "untangle_renderer",
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            with self.assertRaisesRegex(ImportError, "Another untangle_renderer"):
+                spec.loader.exec_module(importlib.util.module_from_spec(spec))
+            self.assertEqual(Path(renderer.publication.__file__).parent, entry.parent / "untangle_renderer")
+
+    def test_overwrite_of_hard_linked_placeholders_preserves_real_edits(self):
+        for operation in ("publish", "edit", "rollback"):
+            with self.subTest(operation=operation), TemporaryFixture() as directory:
+                root = Path(directory)
+                first = root / "untangle.html"
+                second = root / "comparison.svg"
+                first.write_bytes(b"old")
+                second.hardlink_to(first)
+                pub = renderer.publication
+                plan = pub._check_output_targets(root, root / "input.json", True)
+                artifacts = {name: "new " + name for name in plan}
+                if operation == "publish":
+                    pub._write_outputs(root, plan, artifacts, True)
+                    self.assertEqual({name: path.read_text() for name, path in plan.items()}, artifacts)
+                elif operation == "edit":
+                    before = second.stat()
+                    second.write_bytes(b"xyz")
+                    pub.os.utime(second, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    with self.assertRaises(renderer.SafetyError):
+                        pub._write_outputs(root, plan, artifacts, True)
+                    self.assertEqual([p.read_bytes() for p in (first, second)], [b"xyz", b"xyz"])
+                else:
+                    with mock.patch.object(pub, "_publish_no_clobber", side_effect=KeyboardInterrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            pub._write_outputs(root, plan, artifacts, True)
+                    self.assertEqual([p.read_bytes() for p in (first, second)], [b"old", b"old"])
+                    self.assertTrue(first.samefile(second))
+                self.assertFalse(list(root.glob(".untangle-*")))
+
     def test_knot_categories_round_trip_and_render(self):
         categories = (
             "leaky-abstraction", "drifted-duplication", "stale-workaround",
