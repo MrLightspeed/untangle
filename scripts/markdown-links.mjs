@@ -37,12 +37,16 @@ function checkRegularFile(root, relative) {
       !info.isSymbolicLink(),
       `Unexpected symlink or reparse point: ${relative}`,
     );
-    if (index < segments.length - 1) {
-      assert(info.isDirectory(), `Invalid repository path: ${relative}`);
-    } else {
-      assert(info.isFile(), `Invalid repository path: ${relative}`);
-    }
+    // An unstaged move can turn an indexed file into a directory or
+    // replace an indexed parent directory with an ordinary file.
+    const leaf = index === segments.length - 1;
+    if (leaf ? info.isDirectory() : info.isFile()) return false;
+    assert(
+      leaf ? info.isFile() : info.isDirectory(),
+      `Invalid repository path: ${relative}`,
+    );
   }
+  return true;
 }
 
 function fallbackFiles(root) {
@@ -98,8 +102,7 @@ function repositoryFiles(root) {
     .map((relative) => relative.split(path.sep).join("/"));
   return files.filter((relative) => {
     try {
-      checkRegularFile(root, relative);
-      return true;
+      return checkRegularFile(root, relative);
     } catch (error) {
       // The Git index still lists paths deleted or renamed before staging.
       if (error?.code === "ENOENT") return false;

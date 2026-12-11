@@ -281,6 +281,21 @@ try {{
             self.assertIn("renamed.md", json.loads(renamed.stdout))
             (root / "renamed.md").rename(root / "guide.md")
 
+            # Exercise both kinds of stale index records in one unstaged move.
+            (root / "topic").write_text("topic", encoding="utf-8")
+            (root / "folder").mkdir()
+            (root / "folder/page.md").write_text("# Page\n", encoding="utf-8")
+            self.assertEqual(fixture_git("add", "topic", "folder/page.md").returncode, 0)
+            (root / "topic").rename(root / "pending")
+            (root / "folder").rename(root / "topic")
+            (root / "pending").rename(root / "folder")
+            readme.write_text(original + "\n[page](topic/page.md#page) [file](folder)\n", encoding="utf-8")
+            moved = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(moved.returncode, 0, moved.stderr)
+            live = set(json.loads(moved.stdout))
+            self.assertTrue({"topic/page.md", "folder"} <= live)
+            self.assertFalse({"topic", "folder/page.md"} & live)
+
             (root / "README.md").write_text(
                 "[missing heading](guide.md#absent-heading)\n", encoding="utf-8"
             )
