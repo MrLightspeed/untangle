@@ -126,10 +126,16 @@ python skills/untangle/scripts/render_map.py examples/evidence.json --check --be
 python skills/untangle/scripts/render_map.py examples/evidence.json --output-dir work/example-preview --dry-run --json
 ```
 
-Use `--help` for examples and exit codes, or `--schema` for the machine-readable
-result contract. See the
-[map contract](skills/untangle/references/map-contract.md) for overwrite
-safeguards and error categories.
+Open `untangle.html` to inspect knot evidence, isolate a feature or show only
+changed connections. Expand the scope summary for exclusions and source checks.
+
+Use `--input-schema` to see the manifest structure and `--schema` for the CLI
+result format. Add `--report` to `--check --json` to see how many citations the
+renderer checked in each snapshot. For larger repositories,
+[link subsystem maps](skills/untangle/references/map-contract.md#link-multiple-subsystem-maps)
+with `--subsystem`. The
+[map contract](skills/untangle/references/map-contract.md) covers limits,
+overwrite safeguards and errors.
 
 ## Compatibility
 

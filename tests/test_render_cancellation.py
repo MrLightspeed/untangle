@@ -34,7 +34,7 @@ CHECKPOINT_DRIVER = textwrap.dedent(
     renderer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(renderer)
 
-    publish = renderer._publish_no_clobber
+    publish = renderer.publication._publish_no_clobber
     publish_calls = 0
 
     def checkpoint():
@@ -62,11 +62,11 @@ CHECKPOINT_DRIVER = textwrap.dedent(
         return wrapped
 
     if operation == "publish":
-        renderer._publish_no_clobber = checkpoint_after_first_publish
+        renderer.publication._publish_no_clobber = checkpoint_after_first_publish
     elif operation == "backup-replace":
-        renderer.os.replace = after(os.replace)
+        renderer.publication.os.replace = after(os.replace)
     elif operation == "link":
-        renderer.os.link = after(os.link)
+        renderer.publication.os.link = after(os.link)
     elif operation.startswith("fallback-"):
         real_link = os.link
 
@@ -75,7 +75,7 @@ CHECKPOINT_DRIVER = textwrap.dedent(
                 raise OSError(errno.EOPNOTSUPP, "fixture filesystem has no hard links")
             return real_link(source, target)
 
-        renderer.os.link = force_fallback
+        renderer.publication.os.link = force_fallback
         if operation == "fallback-open":
             real_open = Path.open
 
@@ -90,9 +90,9 @@ CHECKPOINT_DRIVER = textwrap.dedent(
                 destination.write(origin.read(8))
                 checkpoint()
 
-            renderer._copy_file_data = interrupt_partial_write
+            renderer.publication._copy_file_data = interrupt_partial_write
         elif operation == "fallback-return":
-            renderer._copy_exclusive = after(renderer._copy_exclusive)
+            renderer.publication._copy_exclusive = after(renderer.publication._copy_exclusive)
 
     arguments = [str(manifest), "--output-dir", str(output_dir)]
     if overwrite:

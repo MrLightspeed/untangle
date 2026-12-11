@@ -153,8 +153,9 @@ location. See [compatibility](#compatibility) for what has been tested.
 ## Verify
 
 Confirm that the installed directory contains `SKILL.md`, `LICENSE.txt`,
-`agents/openai.yaml`, `references/`, and `scripts/render_map.py`. Confirm that
-the renderer loads with your installed path:
+`agents/openai.yaml`, `references/`, `scripts/render_map.py` and the complete
+`scripts/untangle_renderer/` package. Keep that package beside the entry point.
+Confirm that the renderer loads with your installed path:
 
 ```sh
 python /path/to/untangle/scripts/render_map.py --help
@@ -171,10 +172,10 @@ an agent's feature tracing or refactoring decisions.
 The package follows the
 [Agent Skills specification](https://agentskills.io/specification). Local-path
 installs through the Skills CLI were checked for the four targets above: each
-copied the seven skill files without repository development packages, and the
-copied renderer ran with Python's site packages disabled. These checks covered
-local copying and renderer startup, not GitHub downloads or native agent
-execution.
+copied the seven files in the version tested without repository development
+packages. That test predates the renderer module split. The copied renderer ran
+with Python's site packages disabled. These checks covered local copying and
+renderer startup, not GitHub downloads or native agent execution.
 
 A scoped read-only audit was completed in Codex. In a separate coding-agent
 pilot, the agent used a pinned copy of the skill to refactor an isolated Python

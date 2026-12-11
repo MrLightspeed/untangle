@@ -9,6 +9,11 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ### Added
 
+- Export the manifest structure with `--input-schema` and include a versioned
+  verification report with `--check --json --report`.
+- Link subsystem maps with `--subsystem` and count shared evidence once.
+- Open evidence from keyboard-accessible badges, filter knots by severity or
+  status, isolate features, and show only changed connections.
 - Check cited lines and excerpts against source snapshots supplied with
   `--before-root` and `--after-root`.
 - Record the active knot, checkpoint, task-owned edits, and pending checks so
@@ -16,6 +21,8 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ### Changed
 
+- Split the renderer into standard-library modules alongside the existing
+  `scripts/render_map.py` entry point. Install the entire skill directory.
 - Leave `after: null` for read-only audits. Report an observed result that
   matches the baseline as unchanged.
 - Update the Bun runtime to 1.4.5 and refresh the pinned native tooling.
@@ -24,6 +31,12 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ### Fixed
 
+- Preserve concurrent writes detected after output preflight. Keep generated
+  evidence within the renderer's input limit.
+- Route long handoffs around intermediate cards, show the full scope in HTML,
+  and check that each example handoff cites its own source operation.
+- Check local Markdown headings and reference links against distributable files
+  and skip ignored contributor scratch directories.
 - Restore existing map files and clean up partial outputs after an interrupted
   write. Preserve concurrent edits and report recovery copies when needed.
 - Filter connections independently in each snapshot and hide each grouped wire's

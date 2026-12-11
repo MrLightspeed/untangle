@@ -145,61 +145,46 @@ def verify_comparison(manifest: dict, snapshot_roots: dict[str, Path], *, render
 
     expectations = {
         1: {
-            "identities": (
-                ("write-order", "Write an order"),
-                ("read-pending-orders", "Read pending orders"),
-            ),
-            "endpoints": {
+            "routes": {
                 "before": (
-                    ((1, "Encode JSON"), (3, "Append bytes"), "JSON bytes"),
-                    ((4, "Return raw rows"), (2, "Decode and filter"), "JSON bytes"),
+                    ("write-order", "Write an order", "JSON bytes", (
+                        (1, "Encode JSON", "src/orders.py", "json.dumps(order", "storage.append(raw)"),
+                        (3, "Append bytes", "src/storage.py", "self._rows.append(bytes(raw))"),
+                    )),
+                    ("read-pending-orders", "Read pending orders", "JSON bytes", (
+                        (4, "Return raw rows", "src/storage.py", "return tuple(self._rows)"),
+                        (5, "History helper", "src/history.py", "storage.read_all()"),
+                        (6, "Order helper", "src/orders.py", "read_raw_order_history(storage)"),
+                        (2, "Decode and filter", "src/reconcile.py", "json.loads(raw)", "_rows_for_reconciliation(storage)"),
+                    )),
                 ),
                 "after": (
-                    ((1, "Pass order record"), (3, "Encode and append"), "Order record"),
-                    ((4, "Decode stored rows"), (2, "Filter pending orders"), "Order records"),
-                ),
-            },
-            "before_intermediates": ((), ((5, "History helper"), (6, "Order helper"))),
-            "markers": {
-                "before": (
-                    ("src/orders.py", "json.dumps(order"),
-                    ("src/orders.py", "storage.append(raw)"),
-                    ("src/reconcile.py", "json.loads(raw)"),
-                    ("src/reconcile.py", "_rows_for_reconciliation(storage)"),
-                    ("src/orders.py", "read_raw_order_history(storage)"),
-                    ("src/history.py", "storage.read_all()"),
-                    ("src/storage.py", "self._rows.append(bytes(raw))"),
-                    ("src/storage.py", "return tuple(self._rows)"),
-                ),
-                "after": (
-                    ("src/orders.py", "storage.write_order(order)"),
-                    ("src/reconcile.py", "storage.read_orders()"),
-                    ("src/storage.py", "json.dumps(order"),
-                    ("src/storage.py", "json.loads(raw)"),
+                    ("write-order", "Write an order", "Order record", (
+                        (1, "Pass order record", "src/orders.py", "storage.write_order(order)"),
+                        (3, "Encode and append", "src/storage.py", "json.dumps(order", "self.append(raw)"),
+                    )),
+                    ("read-pending-orders", "Read pending orders", "Order records", (
+                        (4, "Decode stored rows", "src/storage.py", "json.loads(raw)"),
+                        (2, "Filter pending orders", "src/reconcile.py", "storage.read_orders()"),
+                    )),
                 ),
             },
         },
         2: {
-            "identities": (("price-lookup", "Look up a price"),),
-            "endpoints": {
+            "routes": {
                 "before": (
-                    ((1, "Quote"), (4, "Catalog lookup"), "Product ID"),
+                    ("price-lookup", "Look up a price", "Product ID", (
+                        (1, "Quote", "src/quotes.py", "_order_unit_price(product_id)"),
+                        (2, "Order helper", "src/orders.py", "_catalog_price_for(product_id)"),
+                        (3, "Storage helper", "src/storage.py", "price_for(product_id)"),
+                        (4, "Catalog lookup", "src/catalog.py", "PRICES[product_id]"),
+                    )),
                 ),
                 "after": (
-                    ((1, "Quote"), (2, "Catalog lookup"), "Product ID"),
-                ),
-            },
-            "before_intermediates": (((2, "Order helper"), (3, "Storage helper")),),
-            "markers": {
-                "before": (
-                    ("src/quotes.py", "_order_unit_price(product_id)"),
-                    ("src/orders.py", "_catalog_price_for(product_id)"),
-                    ("src/storage.py", "price_for(product_id)"),
-                    ("src/catalog.py", "PRICES[product_id]"),
-                ),
-                "after": (
-                    ("src/quotes.py", "price_for(product_id)"),
-                    ("src/catalog.py", "PRICES[product_id]"),
+                    ("price-lookup", "Look up a price", "Product ID", (
+                        (1, "Quote", "src/quotes.py", "price_for(product_id)"),
+                        (2, "Catalog lookup", "src/catalog.py", "PRICES[product_id]"),
+                    )),
                 ),
             },
         },
@@ -211,33 +196,27 @@ def verify_comparison(manifest: dict, snapshot_roots: dict[str, Path], *, render
         comparison = knots[knot_id]["comparison"]
         for phase in ("before", "after"):
             snippets = comparison[phase]["snippets"]
-            paths = comparison[phase]["paths"]
-            identities = tuple((path["id"], path["label"]) for path in paths)
-            if identities != expected["identities"]:
-                fail(f"knot #{knot_id} comparison {phase} has unexpected path labels")
-            endpoints = tuple(
-                (
-                    (path["from"]["snippet"], path["from"]["label"]),
-                    (path["to"]["snippet"], path["to"]["label"]),
-                    path["value"],
-                )
-                for path in paths
-            )
-            if endpoints != expected["endpoints"][phase]:
-                fail(f"knot #{knot_id} comparison {phase} has unexpected path endpoints")
-            intermediates = tuple(tuple((node["snippet"], node["label"]) for node in path.get("via", [])) for path in paths)
-            expected_intermediates = expected["before_intermediates"] if phase == "before" else tuple(() for _ in paths)
-            if intermediates != expected_intermediates:
-                fail(f"knot #{knot_id} comparison {phase} has unexpected intermediate owners")
-            for relative_path, marker in expected["markers"][phase]:
-                if not any(
-                    snippet["path"] == relative_path and marker in snippet["code"]
-                    for snippet in snippets
+            paths = comparison[phase].get("paths", [])
+            if len(paths) != len(expected["routes"][phase]):
+                fail(f"knot #{knot_id} comparison {phase} has an unexpected path count")
+            for path, route in zip(paths, expected["routes"][phase], strict=True):
+                path_id, label, value, source_nodes = route
+                if (path["id"], path["label"], path["value"]) != (path_id, label, value):
+                    fail(f"knot #{knot_id} comparison {phase} has an incorrect {path_id} handoff")
+                nodes = [path["from"], *path.get("via", []), path["to"]]
+                if len(nodes) != len(source_nodes):
+                    fail(f"knot #{knot_id} comparison {phase} has an incorrect {path_id} owner count")
+                for node, (snippet_index, node_label, relative_path, *markers) in zip(
+                    nodes, source_nodes, strict=True
                 ):
-                    fail(
-                        f"knot #{knot_id} comparison {phase} is missing {marker} "
-                        f"in {relative_path}"
-                    )
+                    if (node["snippet"], node["label"]) != (snippet_index, node_label):
+                        fail(f"knot #{knot_id} comparison {phase} has an incorrect {path_id} owner order")
+                    snippet = snippets[snippet_index - 1]
+                    if snippet["path"] != relative_path or not all(marker in snippet["code"] for marker in markers):
+                        fail(
+                            f"knot #{knot_id} comparison {phase} {path_id} owner "
+                            f"{node_label} must cite {relative_path} with {markers}"
+                        )
 
 
 def verify_fixed_knots(manifest: dict) -> None:

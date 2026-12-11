@@ -183,6 +183,191 @@ class ContributorCliTests(unittest.TestCase):
             )
             self.assertNotIn("at runChecks", human_failure.stderr)
 
+    def test_markdown_links_use_repository_inventory_and_validate_headings(
+        self,
+    ) -> None:
+        module = (ROOT / "scripts/markdown-links.mjs").as_uri()
+        harness_source = f"""
+import {{ discoverRepositoryFiles, validateLocalMarkdownLinks }}
+  from {json.dumps(module)};
+const root = process.argv[2];
+try {{
+  const files = discoverRepositoryFiles(root);
+  validateLocalMarkdownLinks(root, files);
+  process.stdout.write(JSON.stringify(files));
+}} catch (error) {{
+  process.stderr.write(error.message);
+  process.exitCode = 1;
+}}
+"""
+        with TemporaryFixture() as temporary:
+            root = Path(temporary)
+
+            def fixture_git(*arguments: str) -> subprocess.CompletedProcess[str]:
+                environment = command_environment()
+                for name in (
+                    "GIT_DIR",
+                    "GIT_WORK_TREE",
+                    "GIT_COMMON_DIR",
+                    "GIT_INDEX_FILE",
+                    "GIT_OBJECT_DIRECTORY",
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                ):
+                    environment.pop(name, None)
+                return subprocess.run(
+                    ["git", *arguments],
+                    cwd=root,
+                    env=environment,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30,
+                )
+
+            (root / ".gitignore").write_text(
+                "/.serena/\n/docs/\n/work/\n", encoding="utf-8"
+            )
+            (root / "README.md").write_text(
+                "# Read Me\n\n## Repeat\n\n## Repeat\n\n"
+                "[guide][guide] [same page](#repeat-1) "
+                "[external](https://example.com/#outside).\n\n"
+                "[guide]: guide.md#good-heading\n",
+                encoding="utf-8",
+            )
+            (root / "guide.md").write_text(
+                "# Good heading\n\n## Another heading\n\n"
+                "[back](README.md#read-me) [top](#good-heading)\n\n"
+                "## `render_map.py` and [the _guide_](README.md)\n\n"
+                "[script](#render_mappy-and-the-guide)\n",
+                encoding="utf-8",
+            )
+            harness = root / "check-links.mjs"
+            harness.write_text(harness_source, encoding="utf-8")
+            self.assertEqual(
+                fixture_git("init", "--quiet").returncode,
+                0,
+            )
+            self.assertEqual(
+                fixture_git("add", ".gitignore", "README.md", "guide.md").returncode,
+                0,
+            )
+            ignored = root / ".serena" / "notes.md"
+            ignored.parent.mkdir()
+            ignored.write_text("# Local notes\n", encoding="utf-8")
+            scratch = root / "docs" / "research.md"
+            scratch.parent.mkdir()
+            scratch.write_text("# Local research\n", encoding="utf-8")
+
+            valid = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            inventory = json.loads(valid.stdout)
+            self.assertIn("README.md", inventory)
+            self.assertIn("guide.md", inventory)
+            self.assertNotIn(".serena/notes.md", inventory)
+            self.assertNotIn("docs/research.md", inventory)
+
+            readme = root / "README.md"
+            original = readme.read_text(encoding="utf-8")
+            (root / "guide.md").rename(root / "renamed.md")
+            stale = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(stale.returncode, 1)
+            self.assertIn("not in the repository file inventory", stale.stderr)
+            readme.write_text(original.replace("guide.md", "renamed.md"), encoding="utf-8")
+            renamed = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(renamed.returncode, 0, renamed.stderr)
+            self.assertNotIn("guide.md", json.loads(renamed.stdout))
+            self.assertIn("renamed.md", json.loads(renamed.stdout))
+            (root / "renamed.md").rename(root / "guide.md")
+
+            # Exercise both kinds of stale index records in one unstaged move.
+            (root / "topic").write_text("topic", encoding="utf-8")
+            (root / "folder").mkdir()
+            (root / "folder/page.md").write_text("# Page\n", encoding="utf-8")
+            self.assertEqual(fixture_git("add", "topic", "folder/page.md").returncode, 0)
+            (root / "topic").rename(root / "pending")
+            (root / "folder").rename(root / "topic")
+            (root / "pending").rename(root / "folder")
+            readme.write_text(original + "\n[page](topic/page.md#page) [file](folder)\n", encoding="utf-8")
+            moved = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(moved.returncode, 0, moved.stderr)
+            live = set(json.loads(moved.stdout))
+            self.assertTrue({"topic/page.md", "folder"} <= live)
+            self.assertFalse({"topic", "folder/page.md"} & live)
+
+            (root / "README.md").write_text(
+                "[missing heading](guide.md#absent-heading)\n", encoding="utf-8"
+            )
+            bad_heading = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(bad_heading.returncode, 1)
+            self.assertIn(
+                "Missing local Markdown heading anchor", bad_heading.stderr
+            )
+
+            (root / "README.md").write_text(
+                "# Read Me\n\n## Repeat\n\n## Repeat\n\n"
+                "[wrong case](#Repeat-1)\n",
+                encoding="utf-8",
+            )
+            bad_same_page = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(bad_same_page.returncode, 1)
+            self.assertIn(
+                "Missing local Markdown heading anchor", bad_same_page.stderr
+            )
+
+            (root / "README.md").write_text(
+                "[missing reference][guide]\n\n[guide]: absent.md\n",
+                encoding="utf-8",
+            )
+            bad_reference = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(bad_reference.returncode, 1)
+            self.assertIn(
+                "not in the repository file inventory", bad_reference.stderr
+            )
+
+            (root / "README.md").write_text(
+                "[local notes](.serena/notes.md)\n", encoding="utf-8"
+            )
+            scratch_link = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(scratch_link.returncode, 1)
+            self.assertIn(
+                "not in the repository file inventory", scratch_link.stderr
+            )
+
+            (root / "README.md").write_text(
+                "# Read Me\n\n[guide](guide.md#good-heading)\n", encoding="utf-8"
+            )
+            skill_link = root / "skills" / "untangle" / "references" / "guide.md"
+            skill_link.parent.mkdir(parents=True)
+            skill_link.write_text("[outside](../../../README.md)\n", encoding="utf-8")
+            self.assertEqual(
+                fixture_git("add", "skills/untangle/references/guide.md").returncode,
+                0,
+            )
+            escaped_skill = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(escaped_skill.returncode, 1)
+            self.assertIn(
+                "Installed skill link escapes its package", escaped_skill.stderr
+            )
+
+        with TemporaryFixture() as temporary:
+            root = Path(temporary)
+            (root / "README.md").write_text(
+                "[page](page.md#valid)\n", encoding="utf-8"
+            )
+            (root / "page.md").write_text("## Valid\n", encoding="utf-8")
+            (root / "untracked.txt").write_text("ordinary source\n", encoding="utf-8")
+            (root / ".env.local.json").write_text("{}\n", encoding="utf-8")
+            harness = root / "check-links.mjs"
+            harness.write_text(harness_source, encoding="utf-8")
+            snapshot = self.run_node(harness, str(root), cwd=root)
+            self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+            self.assertEqual(
+                set(json.loads(snapshot.stdout)),
+                {"README.md", "page.md", "untracked.txt", "check-links.mjs"},
+            )
+
     def test_example_json_result_and_failure_keep_progress_off_stdout(self) -> None:
         completed = self.run_python(ROOT / "scripts/check-example.py", "--json")
         self.assertEqual(completed.returncode, 0, completed.stderr)

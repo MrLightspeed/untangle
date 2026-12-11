@@ -97,6 +97,15 @@ class RenderCliTests(unittest.TestCase):
             self.assertIn(text, process.stdout)
         self.assertFalse(output_dir.exists())
 
+    def test_help_takes_priority_over_the_input_spelling_hint(self):
+        for args in (("--help", "--input"), ("--input", "--help"), ("-h", "--input")):
+            with self.subTest(args=args):
+                result = self.run_cli(*args, "--json")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(result.stdout.startswith("usage: python render_map.py"))
+                self.assertEqual(result.stderr, "")
+        self.assert_json_error(self.run_cli("--input", "--json", "--", "--help"), "argument_error")
+
     def test_schema_export_is_standalone_and_side_effect_free(self):
         process = self.run_cli("--schema")
         self.assertEqual(process.returncode, 0, process.stderr)
@@ -234,7 +243,7 @@ spec.loader.exec_module(renderer)
 def fail_stage(*_args):
     raise OSError("fixture write failure")
 
-renderer._stage_file = fail_stage
+renderer.publication._stage_file = fail_stage
 raise SystemExit(renderer.main([sys.argv[2], "--output-dir", sys.argv[3], "--json"]))
 """
         env = os.environ.copy()

@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -231,6 +232,53 @@ def example_manifest() -> dict[str, object]:
     return json.loads((root / "examples/evidence.json").read_text(encoding="utf-8"))
 
 
+def multirow_route_manifest() -> dict[str, object]:
+    """Build paired routes with an owner between the after-phase endpoints."""
+    raw = manifest()
+    files = [
+        "source/quotes.py",
+        "source/orders-route.py",
+        "source/storage-route.py",
+        "source/catalog-route.py",
+        "source/extra-route.py",
+    ]
+    for phase in ("before", "after"):
+        raw[phase]["files"] = list(dict.fromkeys([*raw[phase]["files"], *files]))
+
+    comparison_record = raw["knots"][0]["comparison"]
+    comparison_record["before"]["snippets"] = [
+        {"path": files[0], "line": 1, "code": "send to orders"},
+        {"path": files[1], "line": 2, "code": "send to storage"},
+        {"path": files[2], "line": 3, "code": "send to catalog"},
+        {"path": files[3], "line": 4, "code": "return price"},
+    ]
+    comparison_record["before"]["paths"] = [{
+        "id": "price-lookup",
+        "label": "Look up a price",
+        "from": {"snippet": 1, "label": "Quote"},
+        "via": [
+            {"snippet": 2, "label": "Order helper"},
+            {"snippet": 3, "label": "Storage helper"},
+        ],
+        "to": {"snippet": 4, "label": "Catalog lookup"},
+        "value": "Product ID",
+    }]
+    comparison_record["after"]["snippets"] = [
+        {"path": files[0], "line": 5, "code": "send to extra"},
+        {"path": files[4], "line": 6, "code": "send to catalog"},
+        {"path": files[3], "line": 7, "code": "return price"},
+    ]
+    comparison_record["after"]["paths"] = [{
+        "id": "price-lookup",
+        "label": "Look up a price",
+        "from": {"snippet": 1, "label": "Quote"},
+        "via": [{"snippet": 2, "label": "Extra owner"}],
+        "to": {"snippet": 3, "label": "Catalog lookup"},
+        "value": "Product ID",
+    }]
+    return raw
+
+
 def svg_text(svg: str) -> str:
     root = ET.fromstring(svg)
     return " ".join(" ".join(text for text in root.itertext() if text).split())
@@ -358,12 +406,18 @@ class RenderComparisonTests(unittest.TestCase):
         spec.loader.exec_module(checker)
         example = json.loads((root / "examples/evidence.json").read_text(encoding="utf-8"))
         snapshots = {phase: root / "examples/checkout" / phase for phase in ("before", "after")}
-        for failure in ("changed source excerpt", "missing storage decoding"):
+        for failure in ("changed source excerpt", "missing storage decoding", "swapped storage methods", "missing append"):
             with self.subTest(failure=failure):
                 raw = copy.deepcopy(example)
                 excerpts = raw["knots"][0]["comparison"]
                 if failure == "changed source excerpt":
                     excerpts["before"]["snippets"][0]["code"] += " # not in source"
+                elif failure == "swapped storage methods":
+                    snippets = excerpts["after"]["snippets"]
+                    snippets[2], snippets[3] = snippets[3], snippets[2]
+                elif failure == "missing append":
+                    snippet = excerpts["before"]["snippets"][0]
+                    snippet["code"] = snippet["code"].splitlines()[0]
                 else:
                     excerpts["after"]["snippets"][3]["code"] = "yield order"
                 data = renderer.validate_manifest(raw)
@@ -383,7 +437,11 @@ class RenderComparisonTests(unittest.TestCase):
         before_path = next(knot for knot in raw["knots"] if knot["id"] == 2)["comparison"]["before"]["paths"][0]
         self.assertEqual([node["snippet"] for node in before_path["via"]], [2, 3])
 
-        for failure in ("reordered intermediate refs", "missing intermediate refs"):
+        for failure in (
+            "reordered intermediate refs",
+            "missing intermediate refs",
+            "swapped valid source excerpts",
+        ):
             with self.subTest(failure=failure):
                 mutated = copy.deepcopy(raw)
                 path = next(knot for knot in mutated["knots"] if knot["id"] == 2)["comparison"]["before"]["paths"][0]
@@ -392,11 +450,97 @@ class RenderComparisonTests(unittest.TestCase):
                         path["via"][1]["snippet"],
                         path["via"][0]["snippet"],
                     )
-                else:
+                elif failure == "missing intermediate refs":
                     path.pop("via")
+                else:
+                    snippets = mutated["knots"][0]["comparison"]["after"]["snippets"]
+                    snippets[2], snippets[3] = snippets[3], snippets[2]
                 data = renderer.validate_manifest(mutated)
                 with self.assertRaises(SystemExit):
                     checker.verify_comparison(data, snapshots)
+
+    # Behavior owner: long routes must not hide under inactive cards.
+    def test_long_route_uses_outer_gutters_around_intervening_owners(self):
+        data = renderer.validate_manifest(multirow_route_manifest())
+        root = ET.fromstring(
+            renderer.render_path_comparison_svg(
+                data["knots"][0],
+                "price-lookup",
+            )
+        )
+        phases = route_phases(root)
+        self.assertEqual(set(phases), {"before", "after"})
+
+        after = phases["after"]
+        owners = {}
+        for owner in elements_by_class(after, "g", "route-owner"):
+            x, y = map(float, re.fullmatch(
+                r"translate\(([-\d.]+) ([-\d.]+)\)",
+                owner.get("transform", ""),
+            ).groups())
+            rect = owner.find(f"{{{SVG_NS}}}rect")
+            owners[owner.get("data-file", "")] = (
+                x, y, float(rect.get("width")), float(rect.get("height"))
+            )
+
+        wires = [
+            wire
+            for wire in elements_by_class(after, "path", "route-wire")
+            if wire.get("data-layout") == "outer-gutter"
+        ]
+        self.assertEqual(
+            {(wire.get("data-from"), wire.get("data-to")) for wire in wires},
+            {
+                ("source/quotes.py", "source/extra-route.py"),
+                ("source/extra-route.py", "source/catalog-route.py"),
+            },
+        )
+        for wire in wires:
+            points = [
+                (float(x), float(y))
+                for x, y in re.findall(
+                    r"[ML]\s+([-\d.]+)\s+([-\d.]+)",
+                    wire.get("d", ""),
+                )
+            ]
+            self.assertGreaterEqual(len(points), 4)
+            source, target = wire.get("data-from"), wire.get("data-to")
+            for (x1, y1), (x2, y2) in zip(points, points[1:]):
+                self.assertTrue(x1 == x2 or y1 == y2, wire.get("d"))
+                for owner_path, (left, top, width, height) in owners.items():
+                    if owner_path in {source, target}:
+                        continue
+                    if x1 == x2:
+                        intersects = (
+                            left < x1 < left + width
+                            and max(min(y1, y2), top) < min(max(y1, y2), top + height)
+                        )
+                    else:
+                        intersects = (
+                            top < y1 < top + height
+                            and max(min(x1, x2), left) < min(max(x1, x2), left + width)
+                        )
+                    self.assertFalse(
+                        intersects,
+                        f"{source} to {target} crosses {owner_path}: {wire.get('d')}",
+                    )
+
+        for label in root.findall(f".//{{{SVG_NS}}}circle"):
+            cx, cy = float(label.get("cx")), float(label.get("cy"))
+            if not (cx < 18 or cx > 510):
+                continue
+            radius = float(label.get("r"))
+            for owner_path, (left, top, width, height) in owners.items():
+                overlaps = (
+                    cx + radius > left
+                    and cx - radius < left + width
+                    and cy + radius > top
+                    and cy - radius < top + height
+                )
+                self.assertFalse(
+                    overlaps,
+                    f"handoff label overlaps {owner_path} at ({cx}, {cy})",
+                )
 
     # Behavior owner: validate_manifest keeps schema-v1 manifests compatible.
     def test_legacy_manifest_without_comparison_remains_valid(self):

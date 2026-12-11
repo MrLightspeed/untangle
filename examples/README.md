@@ -49,6 +49,12 @@ outputs, stored bytes and key order, validation errors, storage operation order,
 pending-order filtering, and reads in both snapshots. These checks describe this
 fixture only. They do not establish behavior for another storage provider.
 
+The storage adapter contract changes between snapshots. Before, order creation
+and reconciliation use `append(bytes)` and `read_all()`. After, they call
+`write_order(order)` and `read_orders()`. An adapter that implements only the
+older methods needs both new operations. Order creation still calls `read_all()`
+to assign the next order ID.
+
 Source links: [before storage.py](checkout/before/src/storage.py),
 [old history helper](checkout/before/src/history.py),
 [after storage.py](checkout/after/src/storage.py), and the
@@ -71,7 +77,7 @@ Python process. Those tests check callable signatures, quote results, exact
 serialized bytes and key order, error types and arguments, validation side
 effects, storage operation order, filtering of pending orders, and read
 snapshots. The checker also confirms twelve before and eight after feature/file
-pairs, regenerates the three SVGs in memory, and compares them with the saved
+pairs, regenerates the four SVGs in memory, and compares them with the saved
 files. It checks that the captured PNG and its source SVG match the digests in
 the capture record.
 
@@ -110,7 +116,8 @@ manifest follows the
 
 ## Scope
 
-The example contains five runtime files. Its source paths and line numbers point
-to the bundled snapshots. The shared checks verify the listed behavior for those
-snapshots; they do not verify behavior in another application or an agent's
-ability to perform a refactor.
+The before snapshot contains six runtime files, including `history.py`. The
+after snapshot contains five. Source paths and line numbers point to the bundled
+snapshots. The shared checks verify the listed behavior for those snapshots;
+they do not verify behavior in another application or an agent's ability to
+perform a refactor.

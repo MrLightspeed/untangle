@@ -12,6 +12,16 @@ export const expectedSkillFiles = Object.freeze(
     "references/map-contract.md",
     "references/refactoring-practice.md",
     "scripts/render_map.py",
+    "scripts/untangle_renderer/__init__.py",
+    "scripts/untangle_renderer/contracts.py",
+    "scripts/untangle_renderer/html.py",
+    "scripts/untangle_renderer/layout.py",
+    "scripts/untangle_renderer/manifest.py",
+    "scripts/untangle_renderer/publication.py",
+    "scripts/untangle_renderer/routes.py",
+    "scripts/untangle_renderer/sources.py",
+    "scripts/untangle_renderer/svg.py",
+    "scripts/untangle_renderer/overview.py",
   ].sort(),
 );
 
