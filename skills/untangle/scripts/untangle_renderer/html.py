@@ -126,7 +126,7 @@ def _edge_html(snapshot_name: str, snapshot: dict[str, Any], features: dict[str,
         delta = (edge["feature"], edge["file"]) in changed
         wire = f'{snapshot_name}-{feature_index}-{groups[edge["file"]]}'
         chunks.append(
-            f'<li class="edge-record" data-feature-index="{feature_index}" data-wire="{wire}" data-changed="{int(delta)}">'
+            f'<li class="edge-record" data-feature-index="{feature_index}" data-snapshot="{snapshot_name.lower()}" data-file-path="{_escape(edge["file"])}" data-wire="{wire}" data-changed="{int(delta)}">'
             '<details><summary>'
             f'<span class="snapshot-label">{_escape(snapshot_name)}</span>'
             f'<span class="feature-chip" style="--feature-color:{FEATURE_COLORS[feature_index]}">{_escape(feature["label"])}</span>'
@@ -160,11 +160,12 @@ def _file_inventory_html(data: dict[str, Any]) -> str:
     return "".join(chunks)
 
 
-def _function_paths_html(data: dict[str, Any], indices: dict[str, int], checked: set[str]) -> str:
+def _function_paths_html(data: dict[str, Any], indices: dict[str, int], checked: set[str], changed: set[tuple[str, str]]) -> str:
     rows = []
     for phase in ("before", "after"):
         for path in (data[phase] or {}).get("function_paths", []):
             index = indices[path["feature"]]
+            delta = (path["feature"], path["file"]) in changed
             label = data["features"][index]["label"]
             proof = "Declaration lines checked" if phase in checked else "Schema only"
             steps = "".join(
@@ -176,7 +177,7 @@ def _function_paths_html(data: dict[str, Any], indices: dict[str, int], checked:
                 for step in path["steps"]
             )
             rows.append(
-                f'<article class="function-path" data-feature-index="{index}" style="--route:{FEATURE_COLORS[index]}">'
+                f'<article class="function-path" data-feature-index="{index}" data-snapshot="{phase}" data-file-path="{_escape(path["file"])}" data-changed="{int(delta)}" style="--route:{FEATURE_COLORS[index]}">'
                 f'<h3>{phase.title()} · {_escape(label)} · <code>{_escape(path["file"])}</code></h3>'
                 f'<ol>{steps}</ol><details><summary>{proof} · View source lines</summary>'
                 f'<ul>{lines}</ul></details></article>'
@@ -229,7 +230,7 @@ def render_html(data: dict[str, Any], svg: str, *, checked: set[str] | None = No
     file_inventory = _file_inventory_html(data)
     change_explanations = _comparison_html(data)
     baseline = data["after"] is None
-    function_diagrams = _function_paths_html(data, feature_lookup, checked)
+    function_diagrams = _function_paths_html(data, feature_lookup, checked, changed)
     if _comparison_knots(data) or function_diagrams:
         svg = render_wiring_svg(data)
     svg = svg.replace('role="img"', 'role="group"', 1)
@@ -275,6 +276,8 @@ figcaption summary{{color:var(--accent);margin-top:4px}}
 .comparison{{display:block;width:100%;height:auto;max-height:calc(100vh - 290px);min-width:0;object-fit:contain}}
 .edge{{transition:opacity .15s}}
 .is-dim{{opacity:.16}}
+.diagram-wire.is-highlight .edge{{stroke-width:4px;stroke-opacity:1;filter:drop-shadow(0 0 3px #fff)}}
+.diagram-feature.is-highlight rect,.diagram-file.is-highlight rect{{stroke:#fff;stroke-width:2}}
 .svg-knot-badge rect.selected-knot{{stroke:#fff;stroke-width:1.8}}
 .details-panel{{margin-top:12px}}
 details.panel>summary{{padding:12px 15px;font-weight:700;color:#e7eef7}}
@@ -410,12 +413,12 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
 <p class="full-scope">{_escape(data["scope"])}</p>{"".join(coverage)}
 <p class="muted">Source checks compare cited lines and excerpts. The evidence author identifies revisions, exclusions and unresolved paths.</p></details>
 <section class="toolbar" aria-label="Map controls">
-<div class="search-box"><label for="map-search">Search knots, exact edges and source evidence</label><input type="search" id="map-search" placeholder="Feature, path, line, evidence note, knot…" autocomplete="off"><div id="result-count" class="result-count" aria-live="polite">{edge_count} edge records · {evidence_count} evidence records; totals stay unfiltered.</div></div>
+<div class="search-box"><label for="map-search">Search knots, function paths, exact edges and source evidence</label><input type="search" id="map-search" placeholder="Feature, path, line, evidence note, knot…" autocomplete="off"><div id="result-count" class="result-count" aria-live="polite">{edge_count} edge records · {evidence_count} evidence records; totals stay unfiltered.</div></div>
 <label>Knot severity<select id="severity"><option value="">All severities</option>{severities}</select></label>
 <label>Knot status<select id="status"><option value="">All statuses</option>{statuses}</select></label>
 <label class="toggle"><input type="checkbox" id="changes-only" {"disabled" if data["after"] is None else ""}>Changed wires only</label>
 <button type="button" id="reset">Reset filters</button>
-<details class="control"><summary>Filter features</summary><div class="feature-filters">{_feature_filter_html(data["features"])}</div><p class="filter-help">Toggle a feature or choose Only to isolate its wiring and edge records. Each snapshot dims files with no visible connection. Totals stay unfiltered.</p></details>
+<details class="control"><summary>Filter features</summary><div class="feature-filters">{_feature_filter_html(data["features"])}</div><p class="filter-help">Toggle individual features or choose Only to isolate one feature and its wires. Search highlights matching paths and evidence, then dims unrelated visible wires. Grouped route labels show matched files over the group total. Totals stay unfiltered.</p></details>
 </section>
 <dialog id="knot-picker" aria-labelledby="picker-title"><h2 id="picker-title">Choose a knot</h2><div></div><form method="dialog"><button>Close</button></form></dialog>
 <h2>{"Baseline wiring" if baseline else "Before and after wiring"}</h2>
@@ -426,7 +429,7 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
 <details class="panel details-panel" id="details-panel"><summary>Full knot details, source evidence and exact edge inventory</summary>
 <div class="panel-body"><section class="source-coverage"><h2>Source snapshots and coverage</h2><ul>{before_meta}{after_meta}</ul></section>
 <section class="source-coverage"><details id="file-inventory"><summary>Complete file inventory, including files without proven feature connections</summary>
-<p class="muted">Every declared file is listed by snapshot. Search filters this inventory; feature selection filters proven edges only.</p>
+<p class="muted">Every declared file is listed by snapshot. Search includes matching filenames and files tied to matching function paths or edge evidence. Feature selection filters proven edges.</p>
 <ul class="file-list">{file_inventory or '<li class="inventory-empty">No files supplied.</li>'}</ul></details></section>
 <div class="details-grid">
 <section><h2>Knot register</h2><p class="muted">{len(data["knots"])} supplied knots · {status_summary}. Expanding a numbered row selects that knot's full evidence.</p>
@@ -522,25 +525,58 @@ _INTERACTIONS = r"""(() => {
     });
   }
 
-  function filterWiring() {
+  const edgeKey = row => JSON.stringify([
+    row.dataset.snapshot, row.dataset.featureIndex, row.dataset.filePath,
+  ]);
+  const fileKey = row => JSON.stringify([row.dataset.snapshot, row.dataset.filePath]);
+  function filterWiring(matchingFilesByWire, routeFiltering, searching) {
     for (const {phase, wires, features, files} of panels) {
       const connected = new Set();
+      const matchingFeatures = new Set();
       for (const wire of wires) {
         const {featureIndex, fileGroupIndex, edgeCount} = wire.dataset;
-        const count = changedCounts.get([phase, featureIndex, fileGroupIndex].join('-')) || 0;
-        const visible = activeFeatures.has(featureIndex) && (!changes.checked || count > 0);
+        const key = [phase, featureIndex, fileGroupIndex].join('-');
+        const changedCount = changedCounts.get(key) || 0;
+        const featureVisible = activeFeatures.has(featureIndex);
+        const visible = featureVisible && (!changes.checked || changedCount > 0);
+        const matchedFiles = matchingFilesByWire.get(key);
+        const matchedCount = matchedFiles ? matchedFiles.size : 0;
+        const highlighted = routeFiltering && visible && matchedCount > 0;
         wire.style.display = visible ? '' : 'none';
-        if (visible) connected.add(fileGroupIndex);
+        wire.classList.toggle('is-highlight', highlighted);
+        wire.classList.toggle(
+          'is-dim', searching && visible && !highlighted,
+        );
+        wire.classList.toggle(
+          'is-partial', highlighted && matchedCount < Number(edgeCount),
+        );
+        if (highlighted || (!routeFiltering && visible)) {
+          connected.add(fileGroupIndex);
+        }
+        if (highlighted) matchingFeatures.add(featureIndex);
         if (Number(edgeCount) > 1) {
-          const shown = changes.checked ? count : Number(edgeCount);
-          wire.querySelector('text').textContent = shown > 1 ? 'x' + shown : '';
+          const label = routeFiltering
+            ? (matchedCount === 0 ? '' :
+              matchedCount < Number(edgeCount)
+                ? matchedCount + '/' + edgeCount : 'x' + edgeCount)
+            : 'x' + edgeCount;
+          wire.querySelector('text').textContent = label;
         }
       }
       for (const node of features) {
-        node.style.display = activeFeatures.has(node.dataset.featureIndex) ? '' : 'none';
+        const visible = activeFeatures.has(node.dataset.featureIndex);
+        const highlighted = routeFiltering && visible &&
+          matchingFeatures.has(node.dataset.featureIndex);
+        node.style.display = visible ? '' : 'none';
+        node.classList.toggle('is-highlight', highlighted);
+        node.classList.toggle(
+          'is-dim', searching && visible && !highlighted,
+        );
       }
       for (const node of files) {
-        node.classList.toggle('is-dim', !connected.has(node.dataset.fileGroupIndex));
+        const highlighted = connected.has(node.dataset.fileGroupIndex);
+        node.classList.toggle('is-highlight', routeFiltering && highlighted);
+        node.classList.toggle('is-dim', !highlighted);
       }
     }
   }
@@ -548,21 +584,34 @@ _INTERACTIONS = r"""(() => {
   function applyFilters() {
     const query = search.value.trim().toLowerCase();
     const matches = row => !query || row.textContent.toLowerCase().includes(query);
+    const routeFiltering = Boolean(query) ||
+      activeFeatures.size !== featureButtons.length || changes.checked;
     if (query || severity.value || status.value) detailsPanel.open = true;
     if (query) fileInventory.open = true;
     let shownFiles = 0, shownEdges = 0, shownKnots = 0;
+    const matchingFunctionPairs = new Set();
     for (const path of functionPaths) {
-      path.hidden = !activeFeatures.has(path.dataset.featureIndex) || !matches(path);
+      path.hidden = !activeFeatures.has(path.dataset.featureIndex) ||
+        (changes.checked && path.dataset.changed !== '1') || !matches(path);
+      if (!path.hidden) matchingFunctionPairs.add(edgeKey(path));
     }
     if (functionPaths.length) byId('function-paths').hidden = functionPaths.every(path => path.hidden);
-    for (const row of fileRows) {
-      row.hidden = !matches(row);
-      if (!row.hidden) shownFiles++;
-    }
+    const matchingFiles = new Set();
+    const matchingFilesByWire = new Map();
     for (const row of edgeRows) {
       row.hidden = !activeFeatures.has(row.dataset.featureIndex) ||
-        (changes.checked && row.dataset.changed !== '1') || !matches(row);
-      if (!row.hidden) shownEdges++;
+        (changes.checked && row.dataset.changed !== '1') ||
+        !(matches(row) || matchingFunctionPairs.has(edgeKey(row)));
+      if (row.hidden) continue;
+      shownEdges++;
+      matchingFiles.add(fileKey(row));
+      const {wire, filePath} = row.dataset;
+      if (!matchingFilesByWire.has(wire)) matchingFilesByWire.set(wire, new Set());
+      matchingFilesByWire.get(wire).add(filePath);
+    }
+    for (const row of fileRows) {
+      row.hidden = !matches(row) && !matchingFiles.has(fileKey(row));
+      if (!row.hidden) shownFiles++;
     }
     for (const row of knotRows) {
       const meta = row.querySelector('summary').dataset;
@@ -586,7 +635,7 @@ _INTERACTIONS = r"""(() => {
       rect.setAttribute('aria-label', 'Open evidence for knot ' + visible.join(', '));
       rect.classList.toggle('selected-knot', visible.some(id => knotById.get(id).open));
     }
-    filterWiring();
+    filterWiring(matchingFilesByWire, routeFiltering, Boolean(query));
     resultCount.textContent = shownEdges + ' of ' + edgeRows.length + ' edge records, ' +
       shownFiles + ' of ' + fileRows.length + ' files and ' + shownKnots + ' of ' + knotRows.length +
       ' knots shown. Totals stay unfiltered.';

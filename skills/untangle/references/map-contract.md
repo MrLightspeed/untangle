@@ -393,10 +393,18 @@ or Space to open the corresponding evidence. A grouped count offers a choice
 when more than one additional knot matches.
 
 Under **Filter features**, toggle individual features or use **Only** to isolate
-one. **Changed wires only** shows added and removed feature/file pairs and
-updates grouped counts. It requires both snapshots. **Reset filters** restores
-all features, clears the search and removes filters. On narrow screens, scroll
-within diagrams to inspect both panels.
+one. The diagram hides excluded features and their wires. Search highlights
+matching wires and dims other visible routes. When some files in a grouped route
+match, its label shows the matching count over the total.
+
+Search includes function paths, exact feature/file pairs and their evidence. The
+inventory counts each matching file once per snapshot, even when several paths
+or evidence notes match.
+
+**Changed wires only** shows added and removed feature/file pairs and updates
+grouped counts. It requires both snapshots. **Reset filters** restores all
+features, clears the search and removes filters and route highlights. On narrow
+screens, scroll within diagrams to inspect both panels.
 
 ## Visual truth and scaling
 
