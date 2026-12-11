@@ -38,7 +38,84 @@ def _feature_indices(features: list[dict[str, str]]) -> dict[str, int]:
     return {feature["id"]: index for index, feature in enumerate(features)}
 
 
-def _union_groups(before: dict[str, Any], after: dict[str, Any] | None) -> tuple[list[dict[str, Any]], bool]:
+def _feature_subgroups(
+    group: dict[str, Any],
+    memberships: dict[str, tuple[str, ...]],
+    feature_labels: dict[str, str],
+    feature_order: dict[str, int],
+    limit: int,
+) -> list[dict[str, Any]] | None:
+    """Split a large directory by its files' shared feature membership."""
+    signatures: dict[tuple[str, ...], list[str]] = {}
+    for path in group["members"]:
+        signatures.setdefault(memberships.get(path, ()), []).append(path)
+    if len(signatures) < 2 or limit < 2:
+        return None
+
+    parent = group["label"]
+    if len(signatures) <= limit:
+        result = []
+        for signature, members in signatures.items():
+            labels = [feature_labels[item] for item in signature]
+            detail = " + ".join(labels) if labels else "Unconnected"
+            if len(labels) > 1:
+                detail = "Shared · " + detail
+            result.append({
+                "key": f'{group["key"]}:features:{"+".join(signature) or "unconnected"}',
+                "label": f"{parent} · {detail}",
+                "members": members,
+            })
+        return result
+
+    # If exact membership signatures would create too many nodes, bucket each
+    # file by its first declared feature and retain a visible shared marker.
+    categories: dict[tuple[str, bool] | None, list[str]] = {}
+    for path in group["members"]:
+        signature = memberships.get(path, ())
+        category = (signature[0], len(signature) > 1) if signature else None
+        categories.setdefault(category, []).append(path)
+    if len(categories) <= limit:
+        selected = list(categories)
+        overflow: list[str] = []
+    else:
+        ranked = sorted(
+            categories,
+            key=lambda item: (
+                -len(categories[item]),
+                feature_order.get(item[0], len(feature_order)) if item else len(feature_order),
+            ),
+        )
+        selected = ranked[: limit - 1]
+        overflow = [path for category in ranked[limit - 1 :] for path in categories[category]]
+
+    result = []
+    for category in selected:
+        if category is None:
+            detail = "Unconnected"
+        else:
+            feature, shared = category
+            detail = feature_labels[feature]
+            if shared:
+                detail = "Shared · " + detail
+        result.append({
+            "key": f'{group["key"]}:feature:{category}',
+            "label": f"{parent} · {detail}",
+            "members": categories[category],
+        })
+    if overflow:
+        result.append({
+            "key": f'{group["key"]}:feature:other',
+            "label": f"{parent} · Other feature groups",
+            "members": overflow,
+        })
+    return result
+
+
+def _union_groups(
+    before: dict[str, Any],
+    after: dict[str, Any] | None,
+    features: list[dict[str, str]] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
     """Choose one shared file/folder grouping and order for both panels."""
     ordered: list[str] = []
     seen: set[str] = set()
@@ -83,6 +160,31 @@ def _union_groups(before: dict[str, Any], after: dict[str, Any] | None) -> tuple
         })
     else:
         groups = [{"key": "dir:" + key, "label": labels[key], "members": by_parent[key]} for key in directory_keys]
+
+    if features and len(groups) < 18:
+        feature_ids = [feature["id"] for feature in features]
+        feature_labels = {feature["id"]: feature["label"] for feature in features}
+        feature_order = {feature_id: index for index, feature_id in enumerate(feature_ids)}
+        membership_sets: dict[str, set[str]] = {path: set() for path in ordered}
+        for snapshot in (before, after):
+            if snapshot is None:
+                continue
+            for edge in snapshot["edges"]:
+                membership_sets[edge["file"]].add(edge["feature"])
+        memberships = {
+            path: tuple(feature_id for feature_id in feature_ids if feature_id in membership_sets[path])
+            for path in ordered
+        }
+        # Split the biggest useful directories first, while retaining one
+        # shared grouping for both snapshots and the 18-node display limit.
+        for original in sorted(groups, key=lambda item: -len(item["members"])):
+            if len(original["members"]) <= 18 or len(groups) >= 18:
+                continue
+            limit = 18 - len(groups) + 1
+            subgroups = _feature_subgroups(original, memberships, feature_labels, feature_order, limit)
+            if subgroups:
+                index = groups.index(original)
+                groups[index:index + 1] = subgroups
     return groups, True
 
 

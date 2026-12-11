@@ -135,6 +135,12 @@ def verify_source_references(
         for index, edge in enumerate(snapshot["edges"]):
             for record in edge["evidence"]:
                 references[record["path"]].append((f"edges[{index}] evidence", record["line"], None))
+        for path_index, function_path in enumerate(snapshot.get("function_paths", [])):
+            for step_index, step in enumerate(function_path["steps"]):
+                references[function_path["file"]].append((
+                    f"function_paths[{path_index}] step {step_index + 1} ({step['name']})",
+                    step["line"], [step["code"]],
+                ))
         for knot in data["knots"]:
             if phase == "before":
                 for location in knot["locations"]:

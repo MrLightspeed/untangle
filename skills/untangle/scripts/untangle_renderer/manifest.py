@@ -23,6 +23,7 @@ MAX_FEATURES = 18
 MAX_KNOTS = 250
 MAX_FILES = 2_000
 MAX_EDGES = 4_000
+MAX_FUNCTION_PATHS = 18
 MAX_EVIDENCE_PER_EDGE = 40
 MAX_LOCATIONS_PER_KNOT = 100
 MAX_VERIFICATIONS_PER_KNOT = 100
@@ -141,7 +142,9 @@ def _validate_location(raw: Any, where: str) -> dict[str, Any]:
 
 
 def _validate_snapshot(raw: Any, where: str, feature_ids: set[str]) -> dict[str, Any]:
-    item = _object(raw, where, {"revision", "coverage", "files", "edges"})
+    required = {"revision", "coverage", "files", "edges"}
+    fields = required | ({"function_paths"} if isinstance(raw, dict) and "function_paths" in raw else set())
+    item = _object(raw, where, fields)
     revision = _string(item["revision"], f"{where}.revision", 300)
     coverage = _string(item["coverage"], f"{where}.coverage", 2_000)
     raw_files = _items(item["files"], f"{where}.files", MAX_FILES)
@@ -183,7 +186,43 @@ def _validate_snapshot(raw: Any, where: str, feature_ids: set[str]) -> dict[str,
             })
         edges.append({"feature": feature, "file": file_path, "evidence": evidence})
 
-    return {"revision": revision, "coverage": coverage, "files": files, "edges": edges}
+    result = {"revision": revision, "coverage": coverage, "files": files, "edges": edges}
+    if "function_paths" in item:
+        raw_paths = _items(item["function_paths"], f"{where}.function_paths", MAX_FUNCTION_PATHS)
+        edge_pairs = {(edge["feature"], edge["file"]) for edge in edges}
+        function_paths: list[dict[str, Any]] = []
+        seen_paths: set[tuple[str, str, tuple[str, ...]]] = set()
+        for index, raw_path in enumerate(raw_paths):
+            path_where = f"{where}.function_paths[{index}]"
+            path = _object(raw_path, path_where, {"feature", "file", "steps"})
+            feature = _string(path["feature"], f"{path_where}.feature", 200)
+            file_path = _repo_path(path["file"], f"{path_where}.file")
+            if feature not in feature_ids:
+                raise InputError(f"{path_where}.feature references unknown feature: {feature}")
+            if (feature, file_path) not in edge_pairs:
+                raise InputError(f"{path_where} must match an existing feature/file edge")
+            raw_steps = _items(path["steps"], f"{path_where}.steps", 6, 2)
+            steps = []
+            for step_index, raw_step in enumerate(raw_steps):
+                step_where = f"{path_where}.steps[{step_index}]"
+                step = _object(raw_step, step_where, {"name", "line", "code"})
+                name = _string(step["name"], f"{step_where}.name", 120)
+                if name != name.strip():
+                    raise InputError(f"{step_where}.name must not have leading or trailing whitespace")
+                line = _positive_int(step["line"], f"{step_where}.line")
+                code = _string(step["code"], f"{step_where}.code", 1_000)
+                if "\n" in code or "\r" in code:
+                    raise InputError(f"{step_where}.code must contain exactly one source line")
+                if re.search(r"(?<![\w$])" + re.escape(name) + r"(?![\w$])", code) is None:
+                    raise InputError(f"{step_where}.code must contain its function name")
+                steps.append({"name": name, "line": line, "code": code})
+            path_key = (feature, file_path, tuple(step["name"] for step in steps))
+            if path_key in seen_paths:
+                raise InputError(f"{where}.function_paths repeats a function path")
+            seen_paths.add(path_key)
+            function_paths.append({"feature": feature, "file": file_path, "steps": steps})
+        result["function_paths"] = function_paths
+    return result
 
 
 def _validate_comparison(raw: Any, where: str, before: dict[str, Any], after: dict[str, Any] | None) -> dict[str, Any]:

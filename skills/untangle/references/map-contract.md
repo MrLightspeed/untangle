@@ -256,6 +256,39 @@ coordinated edits it requires. Scattering alone does not prove any individual
 module has mixed responsibilities; file count and intentional orchestration are
 insufficient evidence for either case.
 
+## Trace calls inside one file
+
+When several features run through one file, add `function_paths` to the relevant
+snapshot. For example, this path follows an order from checkout to storage in a
+single module.
+
+```json
+{
+  "function_paths": [
+    {
+      "feature": "checkout",
+      "file": "orders.py",
+      "steps": [
+        { "name": "checkout", "line": 8, "code": "def checkout(order):" },
+        { "name": "save", "line": 23, "code": "def save(order):" }
+      ]
+    }
+  ]
+}
+```
+
+Each path must match a feature/file pair in that snapshot. Supply up to 18
+paths, each with two to six steps in caller-to-callee order. Use the function
+name as it appears in the declaration (up to 120 characters), its one-based line
+number and that exact line including indentation (up to 1,000 characters). Omit
+the newline. Keep sensitive material out of excerpts.
+
+Trace every call site yourself. The renderer checks that each name occurs in its
+supplied line. With a source root it also compares the line to the file. Neither
+check proves that one function calls another. These records leave the edge and
+citation totals unchanged. Search the HTML for a function name to see the path
+and expand its source lines.
+
 ## Explain what changed
 
 Use the full before/after feature/file wiring overview to show the scope. The
@@ -385,8 +418,10 @@ The one-screen overview may group directories for legibility. Labels must state
 grouping and counts, and the HTML must retain searchable exact files, edges, and
 evidence. If the overview still cannot be read, split detail views by subsystem
 and disclose the coverage; do not silently drop edges. Read-only runs leave
-`after` null and clearly label the right panel not performed. Full runs use the
-actual final state, even when it equals the baseline.
+`after` null. The baseline fills the canvas and carries an **AFTER NOT RUN**
+label. Large directories can split into feature groups when space permits.
+Shared files count once in the inventory, with a wire for each feature. Full
+runs use the actual final state, even when it equals the baseline.
 
 Do not claim complete repo coverage until the feature inventory and all relevant
 paths have been inspected. Show declared exclusions, unresolved dynamic paths,

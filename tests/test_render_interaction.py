@@ -17,13 +17,36 @@ from test_render_comparison import (
 
 def grouped_manifest():
     raw = manifest()
-    extra_files = [f"source/module{index}.py" for index in range(15)]
+    # Keep the source folder together to exercise aggregate badges and counts.
+    extra_files = [f"support/module{index}.py" for index in range(15)]
     for phase in ("before", "after"):
         raw[phase]["files"] = [*raw[phase]["files"], *extra_files]
     return raw
 
 
 class RenderInteractionTests(unittest.TestCase):
+    def test_feature_subgroups_keep_html_wire_indices_and_local_badges(self):
+        raw = manifest()
+        raw["features"].append({"id": "history", "label": "Order history"})
+        for phase in ("before", "after"):
+            raw[phase]["files"] = [*raw[phase]["files"], *(f"source/file{i}.py" for i in range(26))]
+        raw["before"]["edges"][1]["feature"] = "history"
+        data = renderer.validate_manifest(raw)
+        svg = renderer.render_wiring_svg(data)
+        before, after = snapshot_panels(ET.fromstring(svg))
+        page = renderer.render_html(data, svg)
+        for phase, panel in (("BEFORE", before), ("AFTER", after)):
+            groups = elements_by_class(panel, "g", "diagram-file")
+            self.assertEqual(len(groups), 3)
+            members = [group.findtext(f"{{{SVG_NS}}}title").split("; ") for group in groups]
+            self.assertEqual(sorted(map(len, members)), [1, 1, 28])
+            for wire in elements_by_class(panel, "g", "diagram-wire"):
+                key = f'{phase}-{wire.get("data-feature-index")}-{wire.get("data-file-group-index")}'
+                self.assertIn(f'data-wire="{key}"', page)
+            self.assertIn("source/orders.py", members[0])
+            local = elements_by_class(panel, "g", "svg-knot-badge")[0]
+            self.assertIn("source/orders.py", local.findtext(f"{{{SVG_NS}}}title"))
+
     def test_feature_filter_hides_grouped_count_and_dims_only_the_unconnected_snapshot(self):
         runtimes = dict(runtime_commands())
         runtime = runtimes.get("Bun") or runtimes.get("Node")

@@ -139,7 +139,7 @@ def _edge_html(snapshot_name: str, snapshot: dict[str, Any], features: dict[str,
 
 
 def _file_inventory_html(data: dict[str, Any]) -> str:
-    groups, _ = _union_groups(data["before"], data["after"])
+    groups, _ = _union_groups(data["before"], data["after"], data["features"])
     group_for_file = {path: group["label"] for group in groups for path in group["members"]}
     chunks = []
     for snapshot_name in ("before", "after"):
@@ -160,12 +160,40 @@ def _file_inventory_html(data: dict[str, Any]) -> str:
     return "".join(chunks)
 
 
+def _function_paths_html(data: dict[str, Any], indices: dict[str, int], checked: set[str]) -> str:
+    rows = []
+    for phase in ("before", "after"):
+        for path in (data[phase] or {}).get("function_paths", []):
+            index = indices[path["feature"]]
+            label = data["features"][index]["label"]
+            proof = "Declaration lines checked" if phase in checked else "Schema only"
+            steps = "".join(
+                f'<li><code>{_escape(step["name"])}</code><small>Line {step["line"]}</small></li>'
+                for step in path["steps"]
+            )
+            lines = "".join(
+                f'<li><code>{step["line"]}  {_escape(step["code"])}</code></li>'
+                for step in path["steps"]
+            )
+            rows.append(
+                f'<article class="function-path" data-feature-index="{index}" style="--route:{FEATURE_COLORS[index]}">'
+                f'<h3>{phase.title()} · {_escape(label)} · <code>{_escape(path["file"])}</code></h3>'
+                f'<ol>{steps}</ol><details><summary>{proof} · View source lines</summary>'
+                f'<ul>{lines}</ul></details></article>'
+            )
+    if not rows:
+        return ""
+    return ('<section id="function-paths"><h2>Function paths</h2>'
+            '<p class="muted">Arrows follow the calls traced by the author. Source checks match the supplied declaration lines.</p>'
+            + "".join(rows) + '</section>')
+
+
 def render_html(data: dict[str, Any], svg: str, *, checked: set[str] | None = None) -> str:
     checked = checked or set()
     feature_lookup = _feature_indices(data["features"])
     feature_by_id = {feature["id"]: feature for feature in data["features"]}
     feature_labels = {feature["id"]: feature["label"] for feature in data["features"]}
-    groups, grouped = _union_groups(data["before"], data["after"])
+    groups, grouped = _union_groups(data["before"], data["after"], data["features"])
     group_ids = {path: i for i, group in enumerate(groups) for path in group["members"]}
     pairs = [{(edge["feature"], edge["file"]) for edge in data[phase]["edges"]}
              for phase in ("before", "after") if data[phase]]
@@ -197,10 +225,12 @@ def render_html(data: dict[str, Any], svg: str, *, checked: set[str] | None = No
     evidence_count = before_evidence + (sum(len(edge["evidence"]) for edge in data["after"]["edges"]) if data["after"] else 0)
     knots_by_status = {status: sum(knot["status"] == status for knot in data["knots"]) for status in sorted(STATUSES)}
     status_summary = " · ".join(f"{status} {count}" for status, count in knots_by_status.items())
-    grouping_note = "Folder groups use the union of before/after paths; counts and edges are panel-specific." if grouped else "Files are shown individually in the overview."
+    grouping_note = "Large folders can split by feature. Group positions are shared. Counts reflect each snapshot." if grouped else "Files are shown individually in the overview."
     file_inventory = _file_inventory_html(data)
     change_explanations = _comparison_html(data)
-    if _comparison_knots(data):
+    baseline = data["after"] is None
+    function_diagrams = _function_paths_html(data, feature_lookup, checked)
+    if _comparison_knots(data) or function_diagrams:
         svg = render_wiring_svg(data)
     svg = svg.replace('role="img"', 'role="group"', 1)
     statuses = "".join(f'<option value="{value}">{value.capitalize()}</option>' for value in sorted(STATUSES))
@@ -356,6 +386,18 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
   .feature-choice{{width:100%}}
   .feature-filter{{flex:1}}
 }}
+.function-path{{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}}
+.function-path h3{{color:var(--route);margin:0}}
+.function-path ol{{display:flex;list-style:none;padding:0;gap:34px}}
+.function-path ol li{{position:relative;flex:1;min-width:0;padding:12px;border:1px solid var(--line);background:var(--panel2);border-radius:8px}}
+.function-path small{{display:block;color:var(--muted);margin-top:5px}}
+.function-path ol li+li::before{{content:"→";position:absolute;top:50%;left:-27px;transform:translateY(-50%);color:var(--route);font-size:20px}}
+.function-path summary{{color:var(--accent);font-size:13px}}
+.function-path ul code{{white-space:pre-wrap}}
+@media(max-width:950px){{
+  .function-path ol{{flex-direction:column;gap:26px}}
+  .function-path ol li+li::before{{content:"↓";top:-15px;left:18px}}
+}}
 </style>
 </head>
 <body>
@@ -376,9 +418,10 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
 <details class="control"><summary>Filter features</summary><div class="feature-filters">{_feature_filter_html(data["features"])}</div><p class="filter-help">Toggle a feature or choose Only to isolate its wiring and edge records. Each snapshot dims files with no visible connection. Totals stay unfiltered.</p></details>
 </section>
 <dialog id="knot-picker" aria-labelledby="picker-title"><h2 id="picker-title">Choose a knot</h2><div></div><form method="dialog"><button>Close</button></form></dialog>
-<h2>Before and after wiring</h2>
-<figure aria-labelledby="diagram-caption"><figcaption id="diagram-caption">Before on the left · after on the right. Open a numbered badge for evidence. Scroll across to compare both snapshots.
+<h2>{"Baseline wiring" if baseline else "Before and after wiring"}</h2>
+<figure aria-labelledby="diagram-caption"><figcaption id="diagram-caption">{"No after snapshot supplied." if baseline else "Before on the left · after on the right. Scroll across to compare both snapshots."} Open a numbered badge for evidence.
 <details><summary>How to read the map</summary>Colors identify features. Dashed routes include connections present in only one snapshot. Grouped routes may also contain retained connections. For knot badges, red marks unresolved knots and green marks fixed knots in the after view. Baseline badges remain red to show the earlier unresolved state. Green is supplied fixed status: an after snapshot, passing build, and passing tests or an explicit no-tests record. The renderer does not run the checks. { _escape(grouping_note) }</details></figcaption><div class="diagram-scroll" tabindex="0" role="region" aria-label="Scrollable wiring diagram">{svg}</div></figure>
+{function_diagrams}
 {change_explanations}
 <details class="panel details-panel" id="details-panel"><summary>Full knot details, source evidence and exact edge inventory</summary>
 <div class="panel-body"><section class="source-coverage"><h2>Source snapshots and coverage</h2><ul>{before_meta}{after_meta}</ul></section>
@@ -418,6 +461,7 @@ _INTERACTIONS = r"""(() => {
   const knotById = new Map(knotRows.map(row => [row.dataset.knotId, row]));
   const changeById = new Map(all('.change-record').map(row => [row.dataset.knotId, row]));
   const fileRows = all('.file-record');
+  const functionPaths = all('.function-path');
   const fileInventory = byId('file-inventory');
   const changedCounts = new Map();
   for (const row of edgeRows) {
@@ -507,6 +551,10 @@ _INTERACTIONS = r"""(() => {
     if (query || severity.value || status.value) detailsPanel.open = true;
     if (query) fileInventory.open = true;
     let shownFiles = 0, shownEdges = 0, shownKnots = 0;
+    for (const path of functionPaths) {
+      path.hidden = !activeFeatures.has(path.dataset.featureIndex) || !matches(path);
+    }
+    if (functionPaths.length) byId('function-paths').hidden = functionPaths.every(path => path.hidden);
     for (const row of fileRows) {
       row.hidden = !matches(row);
       if (!row.hidden) shownFiles++;
