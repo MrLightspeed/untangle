@@ -71,8 +71,8 @@ npx skills@latest add MrLightspeed/untangle --skill untangle --agent github-copi
 
 ### Install a release
 
-The commands above install from the default branch. To install a specific
-release, replace `RELEASE_TAG` with a tag from
+The commands above install from the development branch, `main`. To install a
+specific release, replace `RELEASE_TAG` with a tag from
 [GitHub Releases](https://github.com/MrLightspeed/untangle/releases).
 
 ```sh
@@ -170,12 +170,13 @@ an agent's feature tracing or refactoring decisions.
 ## Compatibility
 
 The package follows the
-[Agent Skills specification](https://agentskills.io/specification). Local-path
-installs through the Skills CLI were checked for the four targets above: each
-copied the seven files in the version tested without repository development
-packages. That test predates the renderer module split. The copied renderer ran
-with Python's site packages disabled. These checks covered local copying and
-renderer startup, not GitHub downloads or native agent execution.
+[Agent Skills specification](https://agentskills.io/specification). On Windows,
+the Skills CLI 1.10.1 copied all 17 skill files from a local checkout into fresh
+projects for Codex, Claude Code, Cursor, and GitHub Copilot. Each copy matched
+the source byte for byte. With Python 3.14.10 site packages disabled, each copy
+verified the bundled checkout example against both source snapshots and rendered
+its HTML, SVG, and JSON files. These checks cover local installation and
+rendering. They do not establish GitHub download or native agent behavior.
 
 A scoped read-only audit was completed in Codex. In a separate coding-agent
 pilot, the agent used a pinned copy of the skill to refactor an isolated Python

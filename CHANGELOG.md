@@ -7,8 +7,12 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
+- Compare five checkout scenarios side by side in the
+  [README](README.md#before-and-after).
 - Trace calls within a file with `function_paths`. Supply a source root to check
   each function's declaration line against the snapshot.
 - Highlight matching routes in the HTML map. Grouped routes show how many files
@@ -130,7 +134,8 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 - Override the documentation toolchain's KaTeX dependency with a patched release
   for [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
 
-[unreleased]: https://github.com/MrLightspeed/untangle/compare/v0.1.1...HEAD
+[unreleased]: https://github.com/MrLightspeed/untangle/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/MrLightspeed/untangle/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/MrLightspeed/untangle/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/MrLightspeed/untangle/releases/tag/v0.1.0
 [keep-a-changelog]: https://keepachangelog.com/en/1.1.0/
