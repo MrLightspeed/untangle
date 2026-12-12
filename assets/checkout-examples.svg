@@ -1,0 +1,326 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1330" height="1090" viewBox="0 0 1330 1090" role="img" aria-labelledby="title desc">
+<title id="title">Five examples of untangling checkout code</title>
+<desc id="desc">Concurrent cart updates keep both items. Invoice exports use separate files. Email senders share a retry rule. Cart, checkout and returns share a discount calculation. A test checks menu links against routes.</desc>
+<rect x="0" y="0" width="1330" height="1090" rx="0" fill="#0a121e" stroke="#0a121e"/>
+<path d="M 40 28 C 76 28 69 52 110 52" fill="none" stroke="#64e4cb" stroke-width="3"/>
+<path d="M 40 40 C 76 40 69 40 110 40" fill="none" stroke="#eff5fc" stroke-width="3"/>
+<path d="M 40 52 C 76 52 69 28 110 28" fill="none" stroke="#ffb57c" stroke-width="3"/>
+<text x="126" y="47" font-family="Consolas, sans-serif" font-weight="700" font-size="20" fill="#64e4cb" text-anchor="start">UNTANGLE / CHECKOUT EXAMPLES</text>
+<text x="40" y="106" font-family="Arial, sans-serif" font-weight="700" font-size="42" fill="#eff5fc" text-anchor="start">Five fixes, traced through the code</text>
+<text x="40" y="144" font-family="Arial, sans-serif" font-weight="400" font-size="21" fill="#a1b5cb" text-anchor="start">Read each row from left to right. The last row shows a new test connection.</text>
+<text x="42" y="196" font-family="Consolas, sans-serif" font-weight="700" font-size="18" fill="#a1b5cb" text-anchor="start">FINDING</text>
+<text x="286" y="196" font-family="Consolas, sans-serif" font-weight="700" font-size="18" fill="#ffb57c" text-anchor="start">BEFORE</text>
+<text x="810" y="196" font-family="Consolas, sans-serif" font-weight="700" font-size="18" fill="#64e4cb" text-anchor="start">AFTER</text>
+  <g id="cart-updates">
+    <rect x="30" y="216" width="1270" height="1" rx="0" fill="#26364a" stroke="#26364a"/>
+    <text x="42" y="253" font-family="Consolas, sans-serif" font-weight="700" font-size="16" fill="#a1b5cb" text-anchor="start">01</text>
+    <text x="42" y="284" font-family="Arial, sans-serif" font-weight="700" font-size="22" fill="#eff5fc" text-anchor="start">Cart updates</text>
+    <text x="42" y="315" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">One lock covers the</text>
+    <text x="42" y="338" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">read and the write.</text>
+    <rect x="272" y="228" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 408 269 C 435 269 436 269 457 269" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 269 C 435 269 436 269 457 269" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 265 L 462 269 L 455 273 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 408 325 C 435 325 436 325 457 325" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 325 C 435 325 436 325 457 325" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 321 L 462 325 L 455 329 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 269 C 616 269 617 292.5 638 292.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 269 C 616 269 617 292.5 638 292.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 288.5 L 643 292.5 L 636 296.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 325 C 616 325 617 301.5 638 301.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 325 C 616 325 617 301.5 638 301.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 297.5 L 643 301.5 L 636 305.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <rect x="282" y="252" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="274.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Add tea</text>
+    <rect x="282" y="308" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="330.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Add coffee</text>
+    <rect x="463" y="252" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="274.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Read cart</text>
+    <rect x="463" y="308" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="330.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Read cart</text>
+    <rect x="644" y="280" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="302.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Coffee only</text>
+    <rect x="796" y="228" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 932 269 C 959 269 960 292.5 981 292.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 269 C 959 269 960 292.5 981 292.5" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 288.5 L 986 292.5 L 979 296.5 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 325 C 959 325 960 301.5 981 301.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 325 C 959 325 960 301.5 981 301.5" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 297.5 L 986 301.5 L 979 305.5 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 297 C 1140 297 1141 297 1162 297" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 297 C 1140 297 1141 297 1162 297" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 293 L 1167 297 L 1160 301 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <rect x="806" y="252" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="274.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Add tea</text>
+    <rect x="806" y="308" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="330.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Add coffee</text>
+    <rect x="987" y="280" width="126" height="34" rx="6" fill="#143833" stroke="#64e4cb"/>
+    <text x="1050" y="302.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#64e4cb" text-anchor="middle">One lock</text>
+    <rect x="1168" y="280" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="302.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Both items</text>
+  </g>
+  <g id="invoice-exports">
+    <rect x="30" y="382" width="1270" height="1" rx="0" fill="#26364a" stroke="#26364a"/>
+    <text x="42" y="419" font-family="Consolas, sans-serif" font-weight="700" font-size="16" fill="#a1b5cb" text-anchor="start">02</text>
+    <text x="42" y="450" font-family="Arial, sans-serif" font-weight="700" font-size="22" fill="#eff5fc" text-anchor="start">Invoice PDFs</text>
+    <text x="42" y="481" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">Each export gets</text>
+    <text x="42" y="504" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">its own file.</text>
+    <rect x="272" y="394" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 408 435 C 435 435 436 458.5 457 458.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 435 C 435 435 436 458.5 457 458.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 454.5 L 462 458.5 L 455 462.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 408 491 C 435 491 436 467.5 457 467.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 491 C 435 491 436 467.5 457 467.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 463.5 L 462 467.5 L 455 471.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 458.5 C 616 458.5 617 435 638 435" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 458.5 C 616 458.5 617 435 638 435" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 431 L 643 435 L 636 439 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 467.5 C 616 467.5 617 491 638 491" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 467.5 C 616 467.5 617 491 638 491" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 487 L 643 491 L 636 495 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <rect x="282" y="418" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="440.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Order A</text>
+    <rect x="282" y="474" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="496.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Order B</text>
+    <rect x="463" y="446" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="468.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Shared file</text>
+    <rect x="644" y="418" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="440.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">A gets B</text>
+    <rect x="644" y="474" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="496.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">B fails</text>
+    <rect x="796" y="394" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 932 435 C 959 435 960 435 981 435" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 435 C 959 435 960 435 981 435" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 431 L 986 435 L 979 439 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 491 C 959 491 960 491 981 491" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 491 C 959 491 960 491 981 491" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 487 L 986 491 L 979 495 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 435 C 1140 435 1141 435 1162 435" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 435 C 1140 435 1141 435 1162 435" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 431 L 1167 435 L 1160 439 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 491 C 1140 491 1141 491 1162 491" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 491 C 1140 491 1141 491 1162 491" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 487 L 1167 491 L 1160 495 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <rect x="806" y="418" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="440.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Order A</text>
+    <rect x="806" y="474" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="496.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Order B</text>
+    <rect x="987" y="418" width="126" height="34" rx="6" fill="#143833" stroke="#64e4cb"/>
+    <text x="1050" y="440.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#64e4cb" text-anchor="middle">File A</text>
+    <rect x="987" y="474" width="126" height="34" rx="6" fill="#143833" stroke="#64e4cb"/>
+    <text x="1050" y="496.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#64e4cb" text-anchor="middle">File B</text>
+    <rect x="1168" y="418" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="440.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Invoice A</text>
+    <rect x="1168" y="474" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="496.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Invoice B</text>
+  </g>
+  <g id="email-retries">
+    <rect x="30" y="548" width="1270" height="1" rx="0" fill="#26364a" stroke="#26364a"/>
+    <text x="42" y="585" font-family="Consolas, sans-serif" font-weight="700" font-size="16" fill="#a1b5cb" text-anchor="start">03</text>
+    <text x="42" y="616" font-family="Arial, sans-serif" font-weight="700" font-size="22" fill="#eff5fc" text-anchor="start">Email retries</text>
+    <text x="42" y="647" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">One rule sets the</text>
+    <text x="42" y="670" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">retry limit.</text>
+    <rect x="272" y="560" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 408 601 C 435 601 436 601 457 601" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 601 C 435 601 436 601 457 601" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 597 L 462 601 L 455 605 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 408 657 C 435 657 436 657 457 657" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 657 C 435 657 436 657 457 657" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 653 L 462 657 L 455 661 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 596.5 C 616 596.5 617 596.5 638 596.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 596.5 C 616 596.5 617 596.5 638 596.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 592.5 L 643 596.5 L 636 600.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 605.5 C 616 605.5 617 652.5 638 652.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 605.5 C 616 605.5 617 652.5 638 652.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 648.5 L 643 652.5 L 636 656.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 652.5 C 616 652.5 617 605.5 638 605.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 652.5 C 616 652.5 617 605.5 638 605.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 601.5 L 643 605.5 L 636 609.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 661.5 C 616 661.5 617 661.5 638 661.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 661.5 C 616 661.5 617 661.5 638 661.5" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 657.5 L 643 661.5 L 636 665.5 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <rect x="282" y="584" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="606.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Receipt</text>
+    <rect x="282" y="640" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="662.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Reminder</text>
+    <rect x="463" y="584" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="606.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Rule A</text>
+    <rect x="463" y="640" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="662.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Rule B</text>
+    <rect x="644" y="584" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="606.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Retry</text>
+    <rect x="644" y="640" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="662.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Stop</text>
+    <rect x="796" y="560" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 932 601 C 959 601 960 624.5 981 624.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 601 C 959 601 960 624.5 981 624.5" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 620.5 L 986 624.5 L 979 628.5 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 657 C 959 657 960 633.5 981 633.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 657 C 959 657 960 633.5 981 633.5" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 629.5 L 986 633.5 L 979 637.5 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 624.5 C 1140 624.5 1141 601 1162 601" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 624.5 C 1140 624.5 1141 601 1162 601" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 597 L 1167 601 L 1160 605 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 633.5 C 1140 633.5 1141 657 1162 657" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 633.5 C 1140 633.5 1141 657 1162 657" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 653 L 1167 657 L 1160 661 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <rect x="806" y="584" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="606.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Receipt</text>
+    <rect x="806" y="640" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="662.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Reminder</text>
+    <rect x="987" y="612" width="126" height="34" rx="6" fill="#143833" stroke="#64e4cb"/>
+    <text x="1050" y="634.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#64e4cb" text-anchor="middle">Retry rule</text>
+    <rect x="1168" y="584" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="606.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Retry</text>
+    <rect x="1168" y="640" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="662.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Stop</text>
+  </g>
+  <g id="discounts">
+    <rect x="30" y="714" width="1270" height="1" rx="0" fill="#26364a" stroke="#26364a"/>
+    <text x="42" y="751" font-family="Consolas, sans-serif" font-weight="700" font-size="16" fill="#a1b5cb" text-anchor="start">04</text>
+    <text x="42" y="782" font-family="Arial, sans-serif" font-weight="700" font-size="22" fill="#eff5fc" text-anchor="start">Discount rules</text>
+    <text x="42" y="813" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">Three callers share</text>
+    <text x="42" y="836" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">one calculation.</text>
+    <rect x="272" y="726" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 408 752 C 435 752 436 752 457 752" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 752 C 435 752 436 752 457 752" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 748 L 462 752 L 455 756 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 408 795 C 435 795 436 795 457 795" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 795 C 435 795 436 795 457 795" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 791 L 462 795 L 455 799 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 408 838 C 435 838 436 838 457 838" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 838 C 435 838 436 838 457 838" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 834 L 462 838 L 455 842 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 752 C 616 752 617 752 638 752" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 752 C 616 752 617 752 638 752" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 748 L 643 752 L 636 756 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 795 C 616 795 617 795 638 795" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 795 C 616 795 617 795 638 795" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 791 L 643 795 L 636 799 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 838 C 616 838 617 838 638 838" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 838 C 616 838 617 838 638 838" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 834 L 643 838 L 636 842 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <rect x="282" y="735" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="757.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Cart</text>
+    <rect x="282" y="778" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="800.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Checkout</text>
+    <rect x="282" y="821" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="843.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Returns</text>
+    <rect x="463" y="735" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="757.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Rule A</text>
+    <rect x="463" y="778" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="800.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Rule B</text>
+    <rect x="463" y="821" width="126" height="34" rx="6" fill="#392c29" stroke="#ffb57c"/>
+    <text x="526" y="843.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#ffb57c" text-anchor="middle">Rule C</text>
+    <rect x="644" y="735" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="757.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Estimate</text>
+    <rect x="644" y="778" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="800.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Total</text>
+    <rect x="644" y="821" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="843.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Refund</text>
+    <rect x="796" y="726" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 932 752 C 959 752 960 786 981 786" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 752 C 959 752 960 786 981 786" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 782 L 986 786 L 979 790 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 795 C 959 795 960 795 981 795" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 795 C 959 795 960 795 981 795" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 791 L 986 795 L 979 799 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 838 C 959 838 960 804 981 804" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 838 C 959 838 960 804 981 804" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 800 L 986 804 L 979 808 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 786 C 1140 786 1141 752 1162 752" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 786 C 1140 786 1141 752 1162 752" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 748 L 1167 752 L 1160 756 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 795 C 1140 795 1141 795 1162 795" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 795 C 1140 795 1141 795 1162 795" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 791 L 1167 795 L 1160 799 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 804 C 1140 804 1141 838 1162 838" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 804 C 1140 804 1141 838 1162 838" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 834 L 1167 838 L 1160 842 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <rect x="806" y="735" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="757.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Cart</text>
+    <rect x="806" y="778" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="800.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Checkout</text>
+    <rect x="806" y="821" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="843.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Returns</text>
+    <rect x="987" y="778" width="126" height="34" rx="6" fill="#143833" stroke="#64e4cb"/>
+    <text x="1050" y="800.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#64e4cb" text-anchor="middle">Discount</text>
+    <rect x="1168" y="735" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="757.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Estimate</text>
+    <rect x="1168" y="778" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="800.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Total</text>
+    <rect x="1168" y="821" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="843.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Refund</text>
+  </g>
+  <g id="menu-links">
+    <rect x="30" y="880" width="1270" height="1" rx="0" fill="#26364a" stroke="#26364a"/>
+    <text x="42" y="917" font-family="Consolas, sans-serif" font-weight="700" font-size="16" fill="#a1b5cb" text-anchor="start">05</text>
+    <text x="42" y="948" font-family="Arial, sans-serif" font-weight="700" font-size="22" fill="#eff5fc" text-anchor="start">Menu links</text>
+    <text x="42" y="979" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">A new test checks</text>
+    <text x="42" y="1002" font-family="Arial, sans-serif" font-weight="400" font-size="17" fill="#a1b5cb" text-anchor="start">every link target.</text>
+    <rect x="272" y="892" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 408 933 C 435 933 436 933 457 933" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 933 C 435 933 436 933 457 933" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 929 L 462 933 L 455 937 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 408 989 C 435 989 436 989 457 989" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 408 989 C 435 989 436 989 457 989" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 455 985 L 462 989 L 455 993 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 933 C 616 933 617 933 638 933" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 933 C 616 933 617 933 638 933" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 929 L 643 933 L 636 937 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <path d="M 589 989 C 616 989 617 989 638 989" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 589 989 C 616 989 617 989 638 989" fill="none" stroke="#ffb57c" stroke-width="2.2"/>
+    <path d="M 636 985 L 643 989 L 636 993 Z" fill="#ffb57c" stroke="#ffb57c" stroke-width="1"/>
+    <rect x="282" y="916" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="938.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Routes</text>
+    <rect x="282" y="972" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="345" y="994.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Menu</text>
+    <rect x="463" y="916" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="526" y="938.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Route tests</text>
+    <rect x="463" y="972" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="526" y="994.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Menu tests</text>
+    <rect x="644" y="916" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="938.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Pages load</text>
+    <rect x="644" y="972" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="707" y="994.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Links appear</text>
+    <rect x="796" y="892" width="508" height="138" rx="11" fill="#101d2b" stroke="#101d2b"/>
+    <path d="M 932 928.5 C 959 928.5 960 918 981 918" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 928.5 C 959 928.5 960 918 981 918" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 914 L 986 918 L 979 922 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 937.5 C 959 937.5 960 956.5 981 956.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 937.5 C 959 937.5 960 956.5 981 956.5" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 952.5 L 986 956.5 L 979 960.5 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 984.5 C 959 984.5 960 965.5 981 965.5" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 984.5 C 959 984.5 960 965.5 981 965.5" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 961.5 L 986 965.5 L 979 969.5 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 932 993.5 C 959 993.5 960 1004 981 1004" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 932 993.5 C 959 993.5 960 1004 981 1004" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 979 1000 L 986 1004 L 979 1008 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 918 C 1140 918 1141 918 1162 918" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 918 C 1140 918 1141 918 1162 918" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 914 L 1167 918 L 1160 922 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 961 C 1140 961 1141 961 1162 961" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 961 C 1140 961 1141 961 1162 961" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 957 L 1167 961 L 1160 965 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <path d="M 1113 1004 C 1140 1004 1141 1004 1162 1004" fill="none" stroke="#101d2b" stroke-width="7"/>
+    <path d="M 1113 1004 C 1140 1004 1141 1004 1162 1004" fill="none" stroke="#64e4cb" stroke-width="2.2"/>
+    <path d="M 1160 1000 L 1167 1004 L 1160 1008 Z" fill="#64e4cb" stroke="#64e4cb" stroke-width="1"/>
+    <rect x="806" y="916" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="938.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Routes</text>
+    <rect x="806" y="972" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="869" y="994.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Menu</text>
+    <rect x="987" y="901" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1050" y="923.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Route tests</text>
+    <rect x="987" y="944" width="126" height="34" rx="6" fill="#143833" stroke="#64e4cb"/>
+    <text x="1050" y="966.5" font-family="Arial, sans-serif" font-weight="700" font-size="16" fill="#64e4cb" text-anchor="middle">New test</text>
+    <rect x="987" y="987" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1050" y="1009.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Menu tests</text>
+    <rect x="1168" y="901" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="923.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Pages load</text>
+    <rect x="1168" y="944" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="966.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Links resolve</text>
+    <rect x="1168" y="987" width="126" height="34" rx="6" fill="#19293d" stroke="#324861"/>
+    <text x="1231" y="1009.5" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#eff5fc" text-anchor="middle">Links appear</text>
+  </g>
+<text x="42" y="1071" font-family="Arial, sans-serif" font-weight="400" font-size="16" fill="#a1b5cb" text-anchor="start">Illustrative examples / Arrows show selected paths and outcomes.</text>
+</svg>
