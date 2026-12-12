@@ -4,9 +4,11 @@ import json
 import subprocess
 import unittest
 from html.parser import HTMLParser
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from contributor_runtimes import runtime_commands
+from fixture_lifecycle import TemporaryFixture
 from test_render_comparison import (
     SVG_NS,
     elements_by_class,
@@ -144,10 +146,14 @@ globalThis.document = {
 """
     script = page.rsplit("<script>", 1)[1].split("</script>", 1)[0]
     source = setup.replace("MODEL_DATA", json.dumps(model)) + script + assertions
-    result = subprocess.run(
-        [runtime, "-"], input=source, capture_output=True, check=False,
-        encoding="utf-8", timeout=15,
-    )
+    # Bun's node alias can interpret "-" as a literal module path.
+    with TemporaryFixture() as directory:
+        program = Path(directory) / "interaction.mjs"
+        program.write_text(source, encoding="utf-8")
+        result = subprocess.run(
+            [runtime, str(program)], stdin=subprocess.DEVNULL, capture_output=True,
+            check=False, encoding="utf-8", timeout=15,
+        )
     if result.returncode:
         raise AssertionError(result.stderr)
     return json.loads(result.stdout)
