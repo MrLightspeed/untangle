@@ -39,8 +39,30 @@ jobs:
       - name: Test the renderer on Python 3.13
         if: runner.os == 'Linux'
         run: python3.13 -m unittest discover -s tests -p "test_render*.py" -v
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.5"
+      # Dated canaries are registry packages. The GitHub canary tag moves.
+      - name: Install the Bun binary pinned in bun.lock
+        shell: pwsh
+        run: |
+          $project = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = $project.devDependencies.bun
+          if ($project.packageManager -cne "bun@$version" -or $version -notmatch '^\d+\.\d+\.\d+-canary\.\d{8}\.\d+$') {
+            throw 'Expected one exact Bun canary for installation and tooling.'
+          }
+          $name = if ($IsWindows) { 'bun-windows-x64' } else { 'bun-linux-x64' }
+          $binary = if ($IsWindows) { 'bun.exe' } else { 'bun' }
+          $lock = Get-Content bun.lock -Raw | ConvertFrom-Json -AsHashtable
+          $entry = $lock.packages["@oven/$name"]
+          if ($entry[0] -cne "@oven/$name@$version") { throw 'Bun platform pin mismatch.' }
+          $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'pinned-bun')
+          $archive = Join-Path $dir 'bun.tgz'
+          Invoke-WebRequest "https://registry.npmjs.org/@oven/$name/-/$name-$version.tgz" -OutFile $archive
+          $hash = (Get-FileHash $archive -Algorithm SHA512).Hash
+          $integrity = 'sha512-' + [Convert]::ToBase64String([Convert]::FromHexString($hash))
+          if ($integrity -cne $entry[-1]) { throw 'Bun archive integrity mismatch.' }
+          tar -xzf $archive -C $dir --strip-components 2 "package/bin/$binary"
+          if ($LASTEXITCODE) { throw 'Bun extraction failed.' }
+          & (Join-Path $dir $binary) --revision
+          if ($LASTEXITCODE) { throw 'Bun failed to start.' }
+          $dir.FullName >> $env:GITHUB_PATH
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun run --bun ${{ matrix.command }}
