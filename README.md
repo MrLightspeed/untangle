@@ -40,15 +40,21 @@ folders can split by feature. For a busy module, ask the agent to
 
 ### Before and after
 
-![Checkout wiring before and after. Price lookup and pending orders each go
-from three handoffs through helper files to one direct connection. Storage
-now sends order records to reconciliation.](assets/example-checkout-wiring.svg)
+These five checkout scenarios illustrate how to read a comparison. Follow the
+arrows across the discount row. Three copies of the same rule become one
+calculation that the cart, checkout, and returns code share.
 
-As an example, Untangle traced two checkout paths through the bundled source.
-Quotes now call the catalog directly. Storage decodes rows before passing order
-records to reconciliation. The same behavior tests pass in both snapshots. See
-the [worked checkout example](examples/README.md) for the source and tests or
-open the [full wiring map](assets/example-comparison.svg).
+![Before and after five example fixes. A lock protects cart updates, invoice
+exports use separate files, email senders share a retry rule, three callers
+share a discount calculation, and a test checks menu links against
+routes.](assets/checkout-examples.svg)
+
+For a runnable example, see the
+[checkout wiring diagram](assets/example-checkout-wiring.svg). Price quotes now
+go straight to the catalog. Storage decodes rows before passing order records to
+reconciliation. The same behavior tests pass in both snapshots. Explore the
+[source and tests](examples/README.md) or open the
+[full wiring map](assets/example-comparison.svg).
 
 ### Refactor with checkpoints
 
