@@ -39,14 +39,13 @@ jobs:
       - name: Test the renderer on Python 3.13
         if: runner.os == 'Linux'
         run: python3.13 -m unittest discover -s tests -p "test_render*.py" -v
-      # Dated canaries are registry packages. The GitHub canary tag moves.
       - name: Install the Bun binary pinned in bun.lock
         shell: pwsh
         run: |
           $project = Get-Content package.json -Raw | ConvertFrom-Json
           $version = $project.devDependencies.bun
-          if ($project.packageManager -cne "bun@$version" -or $version -notmatch '^\d+\.\d+\.\d+-canary\.\d{8}\.\d+$') {
-            throw 'Expected one exact Bun canary for installation and tooling.'
+          if ($project.packageManager -cne "bun@$version" -or $version -notmatch '^\d+\.\d+\.\d+$') {
+            throw 'Expected one exact stable Bun version for installation and tooling.'
           }
           $name = if ($IsWindows) { 'bun-windows-x64' } else { 'bun-linux-x64' }
           $binary = if ($IsWindows) { 'bun.exe' } else { 'bun' }
