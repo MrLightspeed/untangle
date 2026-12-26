@@ -209,11 +209,16 @@ proof/authority blocker. Do not promise a repository is free of all complexity.
 
 ## Show the actual result
 
-- Lead with the full before/after feature/file wiring diagram, keeping feature
-  colors and file positions comparable. Mark the affected files with stable knot
-  numbers and make actual added or removed routes visible. Keep unchanged
-  connections in view. Place each numbered knot's close-up and explanation below
-  the main diagram so readers can connect the detail to the whole map.
+- Make the first view answer two questions. What used to happen here, and who
+  does it now? Show the changed calls or ownership side by side. When the same
+  files support the same features, lead with the internal change. Keep the
+  complete wiring diagram available as context. When connections change, show
+  the added and removed routes with stable colors, positions and knot numbers.
+- For a measured change, include comparable
+  [counts](references/map-contract.md#compare-measured-counts) from both
+  snapshots. Name the target and the method. Pair function measures with module
+  totals when work moved into helpers. Check that the first view makes the
+  change visible without a search, a click or a status color.
 - Preserve the original baseline. In read-only mode, keep `after: null` and
   label the full-width baseline with the missing after state. For authorized
   work, fill `after` from the observed final code, including partial completion
@@ -238,12 +243,12 @@ proof/authority blocker. Do not promise a repository is free of all complexity.
   colors. Keep path identities and order comparable. Distinguish these data-flow
   diagrams from the feature/file map and from module dependency graphs; do not
   invent removed calls or fewer connections to make a cleaner after image.
-- When a decision moves within a file, show the old decision, the new call site
-  and the helper that owns it in the knot's source comparison. Point to
-  **Compare source** if the file wiring stayed the same. Use
-  [function paths](references/map-contract.md#trace-calls-inside-one-file) to
-  compare real call chains for the same operation. Check each call site. If the
-  old code was inline, show that excerpt without inventing a call.
+- For a change inside a file, trace the same caller and destinations before and
+  after. Show direct calls and calls through a helper in the actual order. Use
+  [function paths](references/map-contract.md#trace-calls-inside-one-file) and
+  check each call site. If the old code was inline, show that excerpt, the new
+  call site and its owner in the numbered source comparison. Never invent an
+  earlier call to complete a diagram.
 - Regenerate the HTML and **one wiring image**. The renderer provides
   `comparison.svg`; capture that actual image as `comparison.png` with an
   available supported browser when possible. Never use generative imagery to

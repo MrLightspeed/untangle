@@ -90,6 +90,8 @@ def schema_errors(value: Any, schema: dict[str, Any], location: str = "$", root:
     if isinstance(value, int) and not isinstance(value, bool):
         if value < schema.get("minimum", float("-inf")):
             failures.append(f"{location} is below minimum")
+        if value > schema.get("maximum", float("inf")):
+            failures.append(f"{location} is above maximum")
     if isinstance(value, list):
         if len(value) < schema.get("minItems", 0):
             failures.append(f"{location} has too few items")
@@ -104,6 +106,9 @@ def schema_errors(value: Any, schema: dict[str, Any], location: str = "$", root:
             for index, item in enumerate(value):
                 failures.extend(schema_errors(item, item_schema, f"{location}[{index}]", root))
     if isinstance(value, dict):
+        for field, child in schema.get("dependentSchemas", {}).items():
+            if field in value:
+                failures.extend(schema_errors(value, child, location, root))
         properties = schema.get("properties", {})
         for field in schema.get("required", []):
             if field not in value:

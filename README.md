@@ -109,12 +109,12 @@ simpler diagram cannot establish a defect or preserved behavior.
 
 ## What you get
 
-| Artifact         | Purpose                                                                                            |
-| ---------------- | -------------------------------------------------------------------------------------------------- |
-| `untangle.html`  | Full interactive wiring map, numbered knots, and matched source explanations.                      |
-| `comparison.svg` | A source route that became direct, when present, plus full before/after wiring and numbered knots. |
-| `map.json`       | Validated source locations, coverage limits, knots, and verification notes used by the renderer.   |
-| `comparison.png` | Optional browser capture of the SVG comparison.                                                    |
+| Artifact         | Purpose                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| `untangle.html`  | Changed calls, measured counts, interactive file wiring and numbered source explanations.        |
+| `comparison.svg` | A static comparison with available call diagrams, measurements and the full wiring.              |
+| `map.json`       | Validated source locations, coverage limits, knots, and verification notes used by the renderer. |
+| `comparison.png` | Optional browser capture of the SVG comparison.                                                  |
 
 The renderer checks the manifest's structure. If you supply a source directory
 for either snapshot, it also checks cited lines and matches excerpts against the
@@ -134,11 +134,17 @@ python skills/untangle/scripts/render_map.py examples/evidence.json --check --be
 python skills/untangle/scripts/render_map.py examples/evidence.json --output-dir work/example-preview --dry-run --json
 ```
 
-Open `untangle.html` to inspect knot evidence or isolate a feature. When the
-wiring stays the same, **Compare source** takes you to the decisions that moved.
-**Function paths** compares the calls traced inside files. These links appear
-when the manifest supplies the corresponding evidence. Expand the scope summary
-for exclusions and source checks.
+A refactor can leave every file connection intact. When the supplied calls show
+several destinations moving behind a shared helper, the report draws those
+destinations in the same order on both sides. You can see which calls moved and
+which function now makes them. Add
+[paired counts](skills/untangle/references/map-contract.md#compare-measured-counts)
+to show how much the function changed and what happened to the whole file.
+
+In `untangle.html`, select a numbered change to inspect its source evidence.
+Open **Full wiring diagram** to explore unchanged connections. Use **Function
+paths** to check individual traces. Expand the scope summary for exclusions and
+source checks.
 
 Use `--input-schema` to see the manifest structure and `--schema` for the CLI
 result format. Add `--report` to `--check --json` to see how many citations the

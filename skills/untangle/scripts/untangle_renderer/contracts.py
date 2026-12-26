@@ -7,6 +7,7 @@ from typing import Any, Collection
 from .manifest import (
     EDGE_KINDS,
     KNOT_CATEGORIES,
+    MAX_COUNT,
     MAX_EDGES,
     MAX_EVIDENCE_PER_EDGE,
     MAX_FEATURES,
@@ -15,6 +16,7 @@ from .manifest import (
     MAX_INPUT_BYTES,
     MAX_KNOTS,
     MAX_LOCATIONS_PER_KNOT,
+    MAX_MEASURES,
     MAX_VERIFICATIONS_PER_KNOT,
     SEVERITIES,
     STATUSES,
@@ -162,6 +164,7 @@ INPUT_SCHEMA: dict[str, Any] = {
         "runtime behavior, or test outcomes."
     ),
     "x-untangle-max-input-bytes": MAX_INPUT_BYTES,
+    "dependentSchemas": {"measures": {"properties": {"after": {"type": "object"}}}},
     "type": "object",
     "required": ["schema_version", "title", "scope", "features", "knots", "before", "after"],
     "additionalProperties": False,
@@ -169,6 +172,12 @@ INPUT_SCHEMA: dict[str, Any] = {
         "schema_version": {"const": 1},
         "title": _text(300),
         "scope": _text(2_000),
+        "measures": _array(_object({
+            "label": _text(40),
+            "method": _text(200),
+            "before": {"type": "integer", "minimum": 0, "maximum": MAX_COUNT},
+            "after": {"type": "integer", "minimum": 0, "maximum": MAX_COUNT},
+        }), MAX_MEASURES, minimum=1),
         "features": _array(_FEATURE, MAX_FEATURES, minimum=1),
         "knots": _array(_KNOT, MAX_KNOTS),
         "before": _SNAPSHOT,
@@ -309,6 +318,8 @@ def build_verification_report(
         "A digest identifies only the cited lines read during verification. Unchecked phases and phases with no citations have no digest.",
         "This report does not execute or validate project tests, builds, or runtime behavior.",
     }
+    if data.get("measures"):
+        limitations.add("Counts are supplied by the evidence author. Source checks do not recalculate them.")
     for phase in ("before", "after"):
         snapshot = data[phase]
         if snapshot is None:

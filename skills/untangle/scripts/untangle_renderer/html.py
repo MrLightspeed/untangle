@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from .focus import build_focus
 from .layout import (
     FEATURE_COLORS, _Trace, _comparison_knots, _escape, _feature_indices, _function_traces,
     _path_nodes, _truncate, _union_groups, _wiring_delta,
@@ -25,6 +26,59 @@ def _paths_html(side: dict[str, Any]) -> str:
         chain_class = " chained" if path.get("via") else ""
         paths.append(f'<div class="flow-path"><h5>{_escape(path["label"])}</h5><div class="flow-route{chain_class}">{transfer.join(nodes)}</div></div>')
     return "".join(paths)
+
+
+def _focus_html(data: dict[str, Any], changed: set[tuple[str, str]]) -> str:
+    """Keep the scope visible but let changed calls and paired counts lead."""
+    if data["after"] is None:
+        return ""
+    focus = build_focus(data)
+    comparisons = _comparison_knots(data)
+    if not (focus.measures or focus.route or (comparisons and not changed)):
+        return ""
+    chunks = ['<section id="refactor-focus" aria-label="Before and after summary">']
+    if focus.measures:
+        methods = "".join(f'<li><b>{_escape(m["label"])}</b> · {_escape(m["method"])}</li>'
+                          for m in data["measures"])
+        chunks.append(f'<div class="measure-row">{"".join(focus.measures)}</div>'
+                      '<details class="measure-notes"><summary>How the counts were measured</summary>'
+                      f'<ul>{methods}</ul>Each pair shares a scale. Counts come from the report author. '
+                      'Source checks do not recalculate them.</details>')
+    route = focus.route
+    if route:
+        count = len(route.destinations)
+        action = "now goes through" if route.via_after else "previously went through"
+        heading = f"One destination {action} a helper"
+        if count > 1:
+            heading = (f"{count} destinations now share a helper" if route.via_after
+                       else f"{count} destinations now have direct calls")
+        names = "".join(f'<li><code>{_escape(name)}</code></li>' for name in route.destinations[:5])
+        caller, helper = _escape(route.caller), _escape(route.helper)
+        target = f"{count} destination{'s' if count > 1 else ''}"
+        direct = f'<code>{caller}</code> → {target}'
+        via = f'<code>{caller}</code> → <strong><code>{helper}</code></strong> → {target}'
+        left, right = (direct, via) if route.via_after else (via, direct)
+        chunks.append(
+            f'<div class="focus-heading"><h2>{heading}</h2><span>{_escape(focus.caption)} '
+            '<a id="focus-traces" href="#function-paths">View call evidence</a></span></div>'
+            f'<div class="call-pair">{"".join(focus.diagrams)}</div>'
+            '<div class="compact-calls">'
+            f'<div><b>Before</b> {left}</div><div><b>After</b> {right}</div>'
+            f'<ul aria-label="Matched destinations">{names}</ul></div>'
+        )
+    chunks.append(f'<p class="focus-scope">{_escape(_wiring_delta(data))}</p>')
+    if comparisons and not changed:
+        chunks.append('<div class="decision-list">')
+        for knot in comparisons[:3]:
+            row = knot["comparison"]
+            chunks.append(
+                f'<div class="decision" data-change="{knot["id"]}">'
+                f'<a href="#change-{knot["id"]}">#{knot["id"]} {_escape(knot["title"])}</a>'
+                f'<div><b>Before</b> {_escape(row["before"]["summary"])}</div>'
+                f'<div><b>After</b> {_escape(row["after"]["summary"])}</div></div>'
+            )
+        chunks.append("</div>")
+    return "".join([*chunks, "</section>"])
 
 
 def _comparison_html(data: dict[str, Any]) -> str:
@@ -57,7 +111,7 @@ def _comparison_html(data: dict[str, Any]) -> str:
         checks = "; ".join(dict.fromkeys(f'{entry["kind"]}: {entry["result"]}' for entry in knot["verification"])) or "none supplied"
         check_label = "Recorded checks supporting fixed status" if knot["status"] == "fixed" else "Recorded checks"
         chunks.append(
-            f'<article class="change-record" data-knot-id="{knot["id"]}"><h3>#{knot["id"]} {_escape(knot["title"])}</h3>'
+            f'<article class="change-record" data-knot-id="{knot["id"]}"><h3 id="change-{knot["id"]}">#{knot["id"]} {_escape(knot["title"])}</h3>'
             f'<p class="muted">{_escape(knot["category"])} · {_escape(knot["status"])}</p>{route_diagrams}<div class="change-sides">{"".join(sides)}</div>'
             f'<div class="change-reason"><h4>Why this helps</h4><p>{_escape(comparison["benefit"])}</p>'
             f'<h4>What stayed the same</h4><p>{_escape(comparison["preserved"])}</p><p class="muted">{check_label}: {_escape(checks)}</p></div></article>'
@@ -254,7 +308,9 @@ def render_html(data: dict[str, Any], svg: str, *, checked: set[str] | None = No
     baseline = data["after"] is None
     counts, traces = _function_traces(data)
     function_diagrams = _function_paths_html(data, feature_lookup, checked, changed, traces)
-    if _comparison_knots(data) or function_diagrams:
+    focus = _focus_html(data, changed)
+    fold_wiring = bool(focus and not changed)
+    if _comparison_knots(data) or function_diagrams or focus:
         svg = render_wiring_svg(data)
     svg = svg.replace('role="img"', 'role="group"', 1)
     statuses = "".join(f'<option value="{value}">{value.capitalize()}</option>' for value in sorted(STATUSES))
@@ -434,6 +490,38 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
   .function-path ol{{flex-direction:column;gap:26px}}
   .function-path ol li+li::before{{content:"↓";top:-15px;left:18px}}
 }}
+#refactor-focus{{margin:18px 0;overflow-wrap:anywhere}}
+.measure-row,.call-pair{{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}}
+.measure-row svg,.call-pair svg{{display:block;width:100%;height:auto;min-width:0}}
+.measure-row svg{{max-width:590px}}
+.measure-notes{{color:#b3c2d6;font-size:13px;margin:7px 0 12px}}
+.measure-notes summary{{color:var(--accent);width:fit-content;text-decoration:underline;text-underline-offset:3px}}
+.focus-heading{{display:flex;gap:6px 18px;flex-wrap:wrap;justify-content:space-between;align-items:baseline;margin:14px 0 10px}}
+.focus-heading h2{{margin:0;font-size:clamp(19px,2vw,26px)}}
+.focus-heading span,.focus-scope{{color:#bbccde;font-size:14px}}
+.focus-heading a{{margin-left:8px;white-space:nowrap;text-underline-offset:3px}}
+.call-pair{{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.compact-calls{{display:none}}
+.focus-scope{{margin:10px 0}}
+.decision{{display:grid;grid-template-columns:minmax(160px,.58fr) repeat(2,minmax(0,1fr));gap:8px 24px;border-top:1px solid var(--line);padding:13px 0;font-size:14px}}
+.decision[hidden]{{display:none}}
+.decision a{{font-weight:bold;text-underline-offset:3px}}
+.decision b,.compact-calls b{{display:block;color:#ffb17e;text-transform:uppercase;font-size:11px;letter-spacing:.08em}}
+.decision div:last-child b,.compact-calls div+div b{{color:#54ddbf}}
+.change-record:has(:target){{outline:2px solid var(--accent)}}
+.change-record h3{{scroll-margin:24px}}
+#wiring-context>summary{{list-style:none;font-weight:700;padding:12px 0;color:var(--accent)}}
+#wiring-context>summary::before{{content:"+ ";font-family:monospace}}
+#wiring-context[open]>summary::before{{content:"- "}}
+@media(max-width:1080px){{.call-pair{{grid-template-columns:1fr}}.call-pair svg{{max-width:800px}}}}
+@media(max-width:760px){{.decision{{grid-template-columns:1fr}}}}
+@media(max-width:570px){{
+  .call-pair{{display:none}}
+  .compact-calls{{display:grid;gap:12px;border-left:2px solid var(--accent);padding-left:14px}}
+  .compact-calls code{{font-size:14px}}
+  .compact-calls ul{{margin:0;padding-left:20px}}
+  .compact-calls strong code{{color:#8deacb}}
+}}
 </style>
 </head>
 <body>
@@ -445,6 +533,7 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
 <details class="coverage"><summary>Scope, source checks and coverage limits</summary>
 <p class="full-scope">{_escape(data["scope"])}</p>{"".join(coverage)}
 <p class="muted">Source checks compare cited lines and excerpts. The evidence author identifies revisions, exclusions and unresolved paths.</p></details>
+{focus}
 <section class="toolbar" aria-label="Map controls">
 <div class="search-box"><label for="map-search">Search knots, function paths, exact edges and source evidence</label><input type="search" id="map-search" placeholder="Feature, path, line, evidence note, knot…" autocomplete="off"><div id="result-count" class="result-count" aria-live="polite">{edge_count} edge records · {evidence_count} evidence records; totals stay unfiltered.</div></div>
 <label>Knot severity<select id="severity"><option value="">All severities</option>{severities}</select></label>
@@ -454,9 +543,11 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
 <details class="control"><summary>Filter features</summary><div class="feature-filters">{_feature_filter_html(data["features"])}</div><p class="filter-help">Toggle individual features or choose Only to isolate one feature and its wires. Search highlights matching paths and evidence, then dims unrelated visible wires. Grouped route labels show matched files over the group total. Totals stay unfiltered.</p></details>
 </section>
 <dialog id="knot-picker" aria-labelledby="picker-title"><h2 id="picker-title">Choose a knot</h2><div></div><form method="dialog"><button>Close</button></form></dialog>
+{'<details id="wiring-context"><summary>Full wiring diagram · unchanged connections</summary>' if fold_wiring else ''}
 <h2>{"Baseline wiring" if baseline else "Before and after wiring"}</h2>
 <figure aria-labelledby="diagram-caption"><figcaption id="diagram-caption">{_comparison_nav(data, counts, traces)}{"No after snapshot supplied." if baseline else "Before on the left · after on the right. Scroll across to compare both snapshots."} Open a numbered badge for evidence.
 <details><summary>How to read the map</summary>Colors identify features. Dashed routes include connections present in only one snapshot. Grouped routes may also contain retained connections. For knot badges, red marks unresolved knots and green marks fixed knots in the after view. Baseline badges remain red to show the earlier unresolved state. Green is supplied fixed status: an after snapshot, passing build, and passing tests or an explicit no-tests record. The renderer does not run the checks. { _escape(grouping_note) }</details></figcaption><div class="diagram-scroll" tabindex="0" role="region" aria-label="Scrollable wiring diagram">{svg}</div></figure>
+{'</details>' if fold_wiring else ''}
 {change_explanations}
 {function_diagrams}
 <details class="panel details-panel" id="details-panel"><summary>Full knot details, source evidence and exact edge inventory</summary>
@@ -485,6 +576,8 @@ _INTERACTIONS = r"""(() => {
   const byId = id => document.getElementById(id);
   const all = selector => Array.from(document.querySelectorAll(selector));
   const search = byId('map-search');
+  const wiringContext = byId('wiring-context');
+  const decisions = all('.decision');
   const severity = byId('severity');
   const status = byId('status');
   const changes = byId('changes-only');
@@ -500,6 +593,7 @@ _INTERACTIONS = r"""(() => {
   const functionPaths = all('.function-path');
   const hideShared = byId('hide-shared');
   const jumpPaths = byId('jump-paths');
+  const focusTraces = byId('focus-traces');
   const jumpSource = byId('jump-source');
   const fileInventory = byId('file-inventory');
   const changedCounts = new Map();
@@ -622,6 +716,7 @@ _INTERACTIONS = r"""(() => {
     const matches = row => !query || row.textContent.toLowerCase().includes(query);
     const routeFiltering = Boolean(query) ||
       activeFeatures.size !== featureButtons.length || changes.checked;
+    if (wiringContext && routeFiltering) wiringContext.open = true;
     if (query || severity.value || status.value) detailsPanel.open = true;
     if (query) fileInventory.open = true;
     let shownFiles = 0, shownEdges = 0, shownKnots = 0;
@@ -638,6 +733,7 @@ _INTERACTIONS = r"""(() => {
       byId('no-traces').hidden = !noMatches;
       byId('function-paths').hidden = hidden;
       if (jumpPaths) jumpPaths.hidden = hidden;
+      if (focusTraces) focusTraces.hidden = hidden;
     }
     const matchingFiles = new Set();
     const matchingFilesByWire = new Map();
@@ -670,6 +766,7 @@ _INTERACTIONS = r"""(() => {
         }
       }
     }
+    for (const row of decisions) row.hidden = changeById.get(row.dataset.change).hidden;
     if (jumpSource) jumpSource.hidden = [...changeById.values()].every(row => row.hidden);
     for (const {rect, footer, label, targets, overflow} of badges) {
       const visible = targets.filter(id => !knotById.get(id).hidden);
