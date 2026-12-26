@@ -6,8 +6,8 @@ from collections import defaultdict
 from typing import Any
 
 from .layout import (
-    FEATURE_COLORS, _comparison_knots, _escape, _feature_indices, _path_nodes,
-    _truncate, _union_groups, _wiring_delta,
+    FEATURE_COLORS, _Trace, _comparison_knots, _escape, _feature_indices, _function_traces,
+    _path_nodes, _truncate, _union_groups, _wiring_delta,
 )
 from .manifest import SEVERITIES, STATUSES
 from .routes import render_path_comparison_svg
@@ -33,7 +33,7 @@ def _comparison_html(data: dict[str, Any]) -> str:
         message = ("After not run. The map shows the baseline; no completed change is inferred." if data["after"] is None
                    else "No source change explanations supplied. Wiring alone does not explain what moved or why.")
         return f'<section class="change-intro"><h2>What changed</h2><p>{_escape(message)}</p></section>'
-    chunks = [f'<section class="change-intro"><h2>What changed</h2><p>{_escape(_wiring_delta(data))}</p>'
+    chunks = ['<section class="change-intro"><h2 id="source-changes">What changed</h2>'
               '<p>Wire colors identify features and stay stable. Green numbered badges show a supplied fixed status: an after snapshot, passing build, and passing tests or an explicit no-tests record. The renderer validates those records; it does not execute the checks.</p></section>']
     for knot in comparisons:
         comparison = knot["comparison"]
@@ -160,33 +160,55 @@ def _file_inventory_html(data: dict[str, Any]) -> str:
     return "".join(chunks)
 
 
-def _function_paths_html(data: dict[str, Any], indices: dict[str, int], checked: set[str], changed: set[tuple[str, str]]) -> str:
-    rows = []
-    for phase in ("before", "after"):
-        for path in (data[phase] or {}).get("function_paths", []):
-            index = indices[path["feature"]]
-            delta = (path["feature"], path["file"]) in changed
-            label = data["features"][index]["label"]
-            proof = "Declaration lines checked" if phase in checked else "Schema only"
-            steps = "".join(
-                f'<li><code>{_escape(step["name"])}</code><small>Line {step["line"]}</small></li>'
-                for step in path["steps"]
-            )
-            lines = "".join(
-                f'<li><code>{step["line"]}  {_escape(step["code"])}</code></li>'
-                for step in path["steps"]
-            )
-            rows.append(
-                f'<article class="function-path" data-feature-index="{index}" data-snapshot="{phase}" data-file-path="{_escape(path["file"])}" data-changed="{int(delta)}" style="--route:{FEATURE_COLORS[index]}">'
-                f'<h3>{phase.title()} · {_escape(label)} · <code>{_escape(path["file"])}</code></h3>'
-                f'<ol>{steps}</ol><details><summary>{proof} · View source lines</summary>'
-                f'<ul>{lines}</ul></details></article>'
-            )
-    if not rows:
+def _function_paths_html(data: dict[str, Any], indices: dict[str, int], checked: set[str],
+                         changed: set[tuple[str, str]], traces: list[_Trace]) -> str:
+    if not traces:
         return ""
+    groups = defaultdict(lambda: defaultdict(list))
+    for trace in traces:
+        phase, path = trace.phase, trace.path
+        index = indices[path["feature"]]
+        delta = (path["feature"], path["file"]) in changed
+        label = data["features"][index]["label"]
+        proof = "Declaration lines checked" if phase in checked else "Schema only"
+        steps = "".join(
+            f'<li><code>{_escape(step["name"])}</code><small>Line {step["line"]}</small></li>'
+            for step in path["steps"]
+        )
+        lines = "".join(
+            f'<li><code>{step["line"]}  {_escape(step["code"])}</code></li>'
+            for step in path["steps"]
+        )
+        groups[path["feature"], path["file"], trace.shared_names][phase].append(
+            f'<article class="function-path" data-feature-index="{index}" data-snapshot="{phase}" data-file-path="{_escape(path["file"])}" data-changed="{int(delta)}" data-shared="{int(bool(trace.shared_names))}" style="--route:{FEATURE_COLORS[index]}">'
+            f'<h3>{trace.label} · {_escape(label)} · <code>{_escape(path["file"])}</code></h3>'
+            f'<ol>{steps}</ol><details><summary>{proof} · View source lines</summary>'
+            f'<ul>{lines}</ul></details></article>'
+        )
+    panels = []
+    for sides in groups.values():
+        columns = "".join(f'<div class="trace-column">{"".join(sides[phase])}</div>'
+                          for phase in ("before", "after") if phase in sides)
+        panels.append(f'<div class="trace-group">{columns}</div>')
+    toggle = ""
+    if {bool(trace.shared_names) for trace in traces} == {True, False}:
+        toggle = '<label><input type="checkbox" id="hide-shared"> Hide paths shown in both snapshots</label>'
     return ('<section id="function-paths"><h2>Function paths</h2>'
-            '<p class="muted">Arrows follow the calls traced by the author. Source checks match the supplied declaration lines.</p>'
-            + "".join(rows) + '</section>')
+            '<p class="muted">Arrows follow calls traced by the author. Source checks match declaration lines. '
+            'Paths match by feature, file and ordered function names. A missing trace alone cannot prove a call disappeared.</p>'
+            + toggle + '<p id="no-traces" hidden>No function paths match these filters.</p>' + "".join(panels) + '</section>')
+
+
+def _comparison_nav(data: dict[str, Any], counts: str, traces: list[_Trace]) -> str:
+    if data["after"] is None:
+        return ""
+    items = [f'<strong>{_escape(_wiring_delta(data))}</strong>']
+    comparisons = _comparison_knots(data)
+    if comparisons:
+        items.append(f'<a href="#source-changes" id="jump-source">Compare source ({len(comparisons)})</a>')
+    if traces:
+        items.append(f'<a href="#function-paths" id="jump-paths">Function paths · {counts}</a>')
+    return '<div class="comparison-nav">' + "".join(items) + '</div>'
 
 
 def render_html(data: dict[str, Any], svg: str, *, checked: set[str] | None = None) -> str:
@@ -230,7 +252,8 @@ def render_html(data: dict[str, Any], svg: str, *, checked: set[str] | None = No
     file_inventory = _file_inventory_html(data)
     change_explanations = _comparison_html(data)
     baseline = data["after"] is None
-    function_diagrams = _function_paths_html(data, feature_lookup, checked, changed)
+    counts, traces = _function_traces(data)
+    function_diagrams = _function_paths_html(data, feature_lookup, checked, changed, traces)
     if _comparison_knots(data) or function_diagrams:
         svg = render_wiring_svg(data)
     svg = svg.replace('role="img"', 'role="group"', 1)
@@ -389,14 +412,24 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
   .feature-choice{{width:100%}}
   .feature-filter{{flex:1}}
 }}
+.comparison-nav{{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;font-size:15px;color:var(--text);margin:0 0 6px}}
+.comparison-nav a{{text-underline-offset:3px}}
+.trace-group{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:0 20px}}
+.trace-column{{min-width:0;container-type:inline-size}}
+.trace-column:not(:has(.function-path:not([hidden]))){{display:none}}
+#function-paths{{margin:22px 0}}
 .function-path{{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}}
 .function-path h3{{color:var(--route);margin:0}}
-.function-path ol{{display:flex;list-style:none;padding:0;gap:34px}}
+.function-path ol{{display:flex;list-style:none;padding:0;gap:26px}}
 .function-path ol li{{position:relative;flex:1;min-width:0;padding:12px;border:1px solid var(--line);background:var(--panel2);border-radius:8px}}
 .function-path small{{display:block;color:var(--muted);margin-top:5px}}
-.function-path ol li+li::before{{content:"→";position:absolute;top:50%;left:-27px;transform:translateY(-50%);color:var(--route);font-size:20px}}
+.function-path ol li+li::before{{content:"→";position:absolute;top:50%;left:-23px;transform:translateY(-50%);color:var(--route);font-size:20px}}
 .function-path summary{{color:var(--accent);font-size:13px}}
 .function-path ul code{{white-space:pre-wrap}}
+@container (max-width:700px){{
+  .function-path ol:has(li:nth-child(4)){{flex-direction:column}}
+  .function-path ol:has(li:nth-child(4)) li+li::before{{content:"↓";top:-15px;left:18px}}
+}}
 @media(max-width:950px){{
   .function-path ol{{flex-direction:column;gap:26px}}
   .function-path ol li+li::before{{content:"↓";top:-15px;left:18px}}
@@ -416,16 +449,16 @@ dialog button{{display:block;width:100%;margin-top:8px;overflow-wrap:anywhere;te
 <div class="search-box"><label for="map-search">Search knots, function paths, exact edges and source evidence</label><input type="search" id="map-search" placeholder="Feature, path, line, evidence note, knot…" autocomplete="off"><div id="result-count" class="result-count" aria-live="polite">{edge_count} edge records · {evidence_count} evidence records; totals stay unfiltered.</div></div>
 <label>Knot severity<select id="severity"><option value="">All severities</option>{severities}</select></label>
 <label>Knot status<select id="status"><option value="">All statuses</option>{statuses}</select></label>
-<label class="toggle"><input type="checkbox" id="changes-only" {"disabled" if data["after"] is None else ""}>Changed wires only</label>
+<label class="toggle"><input type="checkbox" id="changes-only" {"disabled" if not changed else ""}>Changed wires only</label>
 <button type="button" id="reset">Reset filters</button>
 <details class="control"><summary>Filter features</summary><div class="feature-filters">{_feature_filter_html(data["features"])}</div><p class="filter-help">Toggle individual features or choose Only to isolate one feature and its wires. Search highlights matching paths and evidence, then dims unrelated visible wires. Grouped route labels show matched files over the group total. Totals stay unfiltered.</p></details>
 </section>
 <dialog id="knot-picker" aria-labelledby="picker-title"><h2 id="picker-title">Choose a knot</h2><div></div><form method="dialog"><button>Close</button></form></dialog>
 <h2>{"Baseline wiring" if baseline else "Before and after wiring"}</h2>
-<figure aria-labelledby="diagram-caption"><figcaption id="diagram-caption">{"No after snapshot supplied." if baseline else "Before on the left · after on the right. Scroll across to compare both snapshots."} Open a numbered badge for evidence.
+<figure aria-labelledby="diagram-caption"><figcaption id="diagram-caption">{_comparison_nav(data, counts, traces)}{"No after snapshot supplied." if baseline else "Before on the left · after on the right. Scroll across to compare both snapshots."} Open a numbered badge for evidence.
 <details><summary>How to read the map</summary>Colors identify features. Dashed routes include connections present in only one snapshot. Grouped routes may also contain retained connections. For knot badges, red marks unresolved knots and green marks fixed knots in the after view. Baseline badges remain red to show the earlier unresolved state. Green is supplied fixed status: an after snapshot, passing build, and passing tests or an explicit no-tests record. The renderer does not run the checks. { _escape(grouping_note) }</details></figcaption><div class="diagram-scroll" tabindex="0" role="region" aria-label="Scrollable wiring diagram">{svg}</div></figure>
-{function_diagrams}
 {change_explanations}
+{function_diagrams}
 <details class="panel details-panel" id="details-panel"><summary>Full knot details, source evidence and exact edge inventory</summary>
 <div class="panel-body"><section class="source-coverage"><h2>Source snapshots and coverage</h2><ul>{before_meta}{after_meta}</ul></section>
 <section class="source-coverage"><details id="file-inventory"><summary>Complete file inventory, including files without proven feature connections</summary>
@@ -465,6 +498,9 @@ _INTERACTIONS = r"""(() => {
   const changeById = new Map(all('.change-record').map(row => [row.dataset.knotId, row]));
   const fileRows = all('.file-record');
   const functionPaths = all('.function-path');
+  const hideShared = byId('hide-shared');
+  const jumpPaths = byId('jump-paths');
+  const jumpSource = byId('jump-source');
   const fileInventory = byId('file-inventory');
   const changedCounts = new Map();
   for (const row of edgeRows) {
@@ -591,11 +627,18 @@ _INTERACTIONS = r"""(() => {
     let shownFiles = 0, shownEdges = 0, shownKnots = 0;
     const matchingFunctionPairs = new Set();
     for (const path of functionPaths) {
-      path.hidden = !activeFeatures.has(path.dataset.featureIndex) ||
-        (changes.checked && path.dataset.changed !== '1') || !matches(path);
-      if (!path.hidden) matchingFunctionPairs.add(edgeKey(path));
+      const match = activeFeatures.has(path.dataset.featureIndex) &&
+        (!changes.checked || path.dataset.changed === '1') && matches(path);
+      if (match) matchingFunctionPairs.add(edgeKey(path));
+      path.hidden = !match || (hideShared?.checked && path.dataset.shared === '1');
     }
-    if (functionPaths.length) byId('function-paths').hidden = functionPaths.every(path => path.hidden);
+    if (functionPaths.length) {
+      const noMatches = functionPaths.every(path => path.hidden);
+      const hidden = noMatches && !hideShared?.checked;
+      byId('no-traces').hidden = !noMatches;
+      byId('function-paths').hidden = hidden;
+      if (jumpPaths) jumpPaths.hidden = hidden;
+    }
     const matchingFiles = new Set();
     const matchingFilesByWire = new Map();
     for (const row of edgeRows) {
@@ -627,6 +670,7 @@ _INTERACTIONS = r"""(() => {
         }
       }
     }
+    if (jumpSource) jumpSource.hidden = [...changeById.values()].every(row => row.hidden);
     for (const {rect, footer, label, targets, overflow} of badges) {
       const visible = targets.filter(id => !knotById.get(id).hidden);
       rect.style.display = label.style.display = visible.length ? '' : 'none';
@@ -664,9 +708,11 @@ _INTERACTIONS = r"""(() => {
   byId('reset').addEventListener('click', () => {
     search.value = severity.value = status.value = '';
     changes.checked = false;
+    if (hideShared) hideShared.checked = false;
     setFeatures();
   });
   for (const control of [status, severity, changes]) control.addEventListener('change', applyFilters);
+  hideShared?.addEventListener('change', applyFilters);
   search.addEventListener('input', applyFilters);
   for (const row of knotRows) {
     row.addEventListener('toggle', () => {

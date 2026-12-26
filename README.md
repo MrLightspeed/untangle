@@ -134,8 +134,11 @@ python skills/untangle/scripts/render_map.py examples/evidence.json --check --be
 python skills/untangle/scripts/render_map.py examples/evidence.json --output-dir work/example-preview --dry-run --json
 ```
 
-Open `untangle.html` to inspect knot evidence, isolate a feature or show only
-changed connections. Expand the scope summary for exclusions and source checks.
+Open `untangle.html` to inspect knot evidence or isolate a feature. When the
+wiring stays the same, **Compare source** takes you to the decisions that moved.
+**Function paths** compares the calls traced inside files. These links appear
+when the manifest supplies the corresponding evidence. Expand the scope summary
+for exclusions and source checks.
 
 Use `--input-schema` to see the manifest structure and `--schema` for the CLI
 result format. Add `--report` to `--check --json` to see how many citations the

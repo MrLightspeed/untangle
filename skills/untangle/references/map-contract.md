@@ -289,6 +289,20 @@ check proves that one function calls another. These records leave the edge and
 citation totals unchanged. Search the HTML for a function name to see the path
 and expand its source lines.
 
+Trace the same operation in both snapshots where possible. If `checkout` used to
+write an order inline, put that code in the before excerpt. In the after
+excerpts, show the call to `save` and the code that now handles the write.
+Record `checkout` calling `save` only in the snapshot where it happens. If
+`checkout` also calls `audit`, give that call its own path. Two functions called
+by the same parent do not necessarily call each other.
+
+When both snapshots supply traces, the renderer compares the feature ID, file
+path and ordered function names. It ignores line shifts and declaration edits
+for this comparison. **Before only** and **After only** describe the traces
+supplied in the manifest. Changing the selection can change those counts even if
+the code stayed the same. A shared path can still contain a changed decision.
+Use the matched excerpts to explain it.
+
 ## Explain what changed
 
 Use the full before/after feature/file wiring overview to show the scope. The
@@ -401,10 +415,17 @@ Search includes function paths, exact feature/file pairs and their evidence. The
 inventory counts each matching file once per snapshot, even when several paths
 or evidence notes match.
 
-**Changed wires only** shows added and removed feature/file pairs and updates
-grouped counts. It requires both snapshots. **Reset filters** restores all
-features, clears the search and removes filters and route highlights. On narrow
-screens, scroll within diagrams to inspect both panels.
+The caption reports the feature/file comparison. Choose **Compare source** to
+jump to the numbered explanations or **Function paths** to inspect calls inside
+files. Links appear when the corresponding evidence is available.
+
+**Changed wires only** filters to added and removed feature/file pairs,
+including their traces. It is disabled when the snapshots have identical
+connections or the after snapshot is missing. Leave it off to inspect calls on a
+retained connection. When some paths occur in both snapshots and others in just
+one, **Hide paths shown in both snapshots** narrows the call list without
+removing wires. **Reset filters** restores the full view. On narrow screens,
+scroll within diagrams to inspect both panels.
 
 ## Visual truth and scaling
 

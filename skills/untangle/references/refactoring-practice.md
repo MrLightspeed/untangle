@@ -131,6 +131,12 @@ interleaving evidence when affected. A build alone proves neither race safety
 nor data equivalence. Avoid load/performance claims from fewer files or lines;
 measure the affected workload if such a claim matters.
 
+For a performance target, name the workload and acceptable regression before
+editing. Alternate the order of baseline and candidate runs under comparable
+conditions. Report the spread and any omitted work, such as network calls.
+Investigate conflicting samples before claiming a gain. Keep a comparison of
+behavior separate from the timed run so tracing does not distort the result.
+
 No amount of diagram cleanliness establishes correctness. Edge reductions, cycle
 counts, duplication counts, and ownership consolidation explain the structural
 change; tests and contract inspection support preserved behavior.
