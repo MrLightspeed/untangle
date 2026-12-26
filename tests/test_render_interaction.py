@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 
 from contributor_runtimes import runtime_commands
 from fixture_lifecycle import TemporaryFixture
+from test_render_function_paths import trace
 from test_render_comparison import (
     SVG_NS,
     elements_by_class,
@@ -354,6 +355,49 @@ console.log(JSON.stringify({functionSearch, evidenceSearch, changed, reset}));
                 self.assertEqual(len(reset["files"]), len(model["files"]))
                 self.assertEqual(reset["paths"], len(model["paths"]))
                 self.assertTrue(all(not wires for wires in reset["highlights"]))
+
+    def test_hide_shared_paths_keeps_unchanged_wires_and_reset_restores_all_traces(self):
+        runtime = next((command for _, command in runtime_commands()), None)
+        if runtime is None:
+            self.skipTest("A JavaScript runtime is needed to exercise the path filter")
+        raw = manifest()
+        raw["before"]["function_paths"] = [trace("place", "save"), trace("place", "audit")]
+        raw["after"]["function_paths"] = [trace("place", "encode", "save"), trace("place", "audit", start=10)]
+        data = renderer.validate_manifest(raw)
+        page = renderer.render_html(data, renderer.render_svg(data))
+        model = interaction_model(data, page)
+        result = run_interactions(runtime, page, model, r"""
+const toggle = controls['hide-shared'];
+const view = () => [
+  paths.filter(path => !path.hidden).map(path => path.dataset.snapshot + path.dataset.shared),
+  edges.filter(row => !row.hidden).length,
+  controls['function-paths'].hidden, controls['no-traces'].hidden, toggle.checked,
+];
+toggle.checked = true;
+toggle.change();
+const distinct = view();
+controls['map-search'].value = 'audit';
+controls['map-search'].input();
+const hiddenTraces = view();
+const matches = {
+  files: files.filter(row => !row.hidden).map(row => row.dataset.filePath),
+  wires: panels.map(panel => panel.querySelectorAll('.diagram-wire')
+    .filter(wire => wire.classList['is-highlight']).length),
+};
+toggle.checked = false;
+toggle.change();
+const search = view();
+toggle.checked = true;
+toggle.change();
+controls.reset.click();
+console.log(JSON.stringify({distinct, hiddenTraces, matches, search, reset: view()}));
+""")
+        self.assertEqual(result["distinct"], [["before0", "after0"], 4, False, True, True])
+        self.assertEqual(result["hiddenTraces"], [[], 2, False, False, True])
+        self.assertEqual(result["matches"]["files"], ["source/orders.py"] * 2)
+        self.assertEqual(result["matches"]["wires"], [1, 1])
+        self.assertEqual(result["search"], [["before1", "after1"], 2, False, True, False])
+        self.assertEqual(result["reset"], [["before0", "after0", "before1", "after1"], 4, False, True, False])
 
     def test_long_scope_and_source_check_limits_stay_visible_outside_the_diagram(self):
         raw = manifest()

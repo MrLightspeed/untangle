@@ -40,6 +40,12 @@ work, show the observed baseline and final state side by side.
 
 ## Establish the baseline
 
+For an iterative refactor, define what counts as done before editing. Name the
+target, the maintenance problem, the behavior to preserve and how to verify it.
+For a size or complexity goal, measure the original function and its
+replacements with the same tool. Report the module totals separately when
+relevant.
+
 1. Identify the exact target, repository root, branch, HEAD, worktree state, and
    applicable `AGENTS.md` files before edits. Honor the target repository's Git,
    path, dependency, and preflight rules. Start discovery at the target. Ask for
@@ -232,10 +238,12 @@ proof/authority blocker. Do not promise a repository is free of all complexity.
   colors. Keep path identities and order comparable. Distinguish these data-flow
   diagrams from the feature/file map and from module dependency graphs; do not
   invent removed calls or fewer connections to make a cleaner after image.
-- For a large module, trace important calls within the file. Use the optional
-  `function_paths` records in [map-contract.md](references/map-contract.md) to
-  show the functions in order with their declaration lines. Check each call site
-  before drawing an arrow.
+- When a decision moves within a file, show the old decision, the new call site
+  and the helper that owns it in the knot's source comparison. Point to
+  **Compare source** if the file wiring stayed the same. Use
+  [function paths](references/map-contract.md#trace-calls-inside-one-file) to
+  compare real call chains for the same operation. Check each call site. If the
+  old code was inline, show that excerpt without inventing a call.
 - Regenerate the HTML and **one wiring image**. The renderer provides
   `comparison.svg`; capture that actual image as `comparison.png` with an
   available supported browser when possible. Never use generative imagery to

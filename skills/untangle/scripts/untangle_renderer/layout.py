@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import textwrap
 from collections import defaultdict
-from typing import Any
+from typing import Any, NamedTuple
 
 
 FEATURE_COLORS = (
@@ -206,6 +206,39 @@ def _comparison_knots(data: dict[str, Any]) -> list[dict[str, Any]]:
     priority = {"high": 0, "medium": 1, "low": 2}
     return sorted((knot for knot in data["knots"] if "comparison" in knot),
                   key=lambda knot: (priority[knot["severity"]], knot["id"]))
+
+
+class _Trace(NamedTuple):
+    phase: str
+    path: dict[str, Any]
+    label: str
+    shared_names: tuple[str, ...]
+
+
+def _function_traces(data: dict[str, Any]) -> tuple[str, list[_Trace]]:
+    """Compare supplied name sequences. Declaration lines can move between revisions."""
+    before, after = (
+        {(path["feature"], path["file"], tuple(step["name"] for step in path["steps"])): path
+         for path in (data[phase] or {}).get("function_paths", [])}
+        for phase in ("before", "after")
+    )
+    shared = before.keys() & after.keys()
+    counts = f"{len(before)} before · {len(after)} after"
+    if before and after:
+        counts = (f"{len(before) - len(shared)} before only · "
+                  f"{len(after) - len(shared)} after only · {len(shared)} in both")
+
+    rows = []
+    for phase, paths in (("before", before), ("after", after)):
+        for key, path in paths.items():
+            label = phase.title()
+            if before and after:
+                label += " · in both" if key in shared else " only"
+            rows.append(_Trace(phase, path, label, key[2] if key in shared else ()))
+    # Keep each feature and file together without pairing unrelated paths by position.
+    indices = _feature_indices(data["features"])
+    rows.sort(key=lambda row: (indices[row.path["feature"]], row.path["file"], row.shared_names))
+    return counts, rows
 
 
 def _wiring_delta(data: dict[str, Any]) -> str:

@@ -9,7 +9,7 @@ from typing import Any
 
 from .layout import (
     FEATURE_COLORS, _comparison_knots, _escape, _feature_indices, _file_label,
-    _path_location, _path_nodes, _positions, _svg_text, _truncate, _union_groups,
+    _function_traces, _path_location, _path_nodes, _positions, _svg_text, _truncate, _union_groups,
     _wiring_delta, _wrapped_svg,
 )
 from .manifest import STATUSES
@@ -271,6 +271,8 @@ def render_wiring_svg(data: dict[str, Any]) -> str:
         _svg_text(24, 75, status_line, 9, "#c2cede", "500"),
         _svg_text(22, 94, "FEATURE COLORS", 8, "#8fa2b8", "700", 'letter-spacing="1"'),
     ]
+    if not read_only:
+        parts.append(_svg_text(500, 75, _wiring_delta(data), 13, "#83dafa", "700"))
     for index, feature in enumerate(data["features"]):
         row, column = divmod(index, 9)
         base_x = 124 + column * 163
@@ -408,8 +410,7 @@ def _embed_route(knot: dict[str, Any], path_id: str, y: float) -> tuple[str, flo
 def render_svg(data: dict[str, Any]) -> str:
     """Keep the original wiring or comparison at full scale above optional call paths."""
     diagram = _main_diagram(data)
-    rows = [(phase, path) for phase in ("before", "after")
-            for path in (data[phase] or {}).get("function_paths", [])]
+    counts, rows = _function_traces(data)
     if not rows:
         return diagram
     indices = _feature_indices(data["features"])
@@ -421,16 +422,17 @@ def render_svg(data: dict[str, Any]) -> str:
         f'<title>{_escape(data["title"])} · Wiring and function paths</title>',
         f'<rect width="1600" height="{height}" fill="#070c14"/>',
         diagram,
-        _svg_text(32, top + 40, "Function paths", 26, "#f2f6fb", "700"),
-        _svg_text(32, top + 68, "Arrows show calls traced by the author. Line numbers point to declarations.", 17, "#bbcbdc"),
+        _svg_text(32, top + 40, "Function paths" if data["after"] is None else f"Function paths · {counts}", 26, "#f2f6fb", "700"),
+        _svg_text(32, top + 68, "Only the supplied traces are shown. Paths match by feature, file and ordered function names. Lines point to declarations.", 17, "#bbcbdc"),
     ]
-    for row, (phase, path) in enumerate(rows):
+    for row, trace in enumerate(rows):
+        path = trace.path
         index = indices[path["feature"]]
         color = FEATURE_COLORS[index]
         label = data["features"][index]["label"]
         y = top + 108 + row * 154
         parts.append(f'<g class="function-path"><title>{_escape(label)} · {_escape(path["file"])}</title>')
-        heading = f'{phase.upper()}  /  {_truncate(label, 42)}  /  {_file_label(path["file"], 76)}'
+        heading = f'{trace.label}  /  {_truncate(label, 42)}  /  {_file_label(path["file"], 76)}'
         parts.append(_svg_text(32, y, heading, 18, color, "700"))
         stride = 1576 / len(path["steps"])
         width = stride - 40
