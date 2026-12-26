@@ -7,6 +7,25 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+### Added
+
+- See how a refactor changes calls inside a file. Paired diagrams keep matching
+  destinations in the same order and show where a shared helper takes over.
+- Compare up to three counts with the optional `measures` field. Each pair
+  includes a label and a description of how the author measured it.
+
+### Changed
+
+- When file connections stay the same, the HTML report leads with available
+  evidence of internal changes. Expand the wiring diagram or search the map to
+  inspect the full set of connections.
+- Group call paths by feature and file. Hide shared paths to focus on the
+  differences between snapshots.
+- Pin stable Bun 1.5.0 for contributor checks. The renderer still uses only the
+  Python standard library.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
@@ -134,7 +153,8 @@ The format follows [Keep a Changelog 1.1.0][keep-a-changelog]. Untangle uses
 - Override the documentation toolchain's KaTeX dependency with a patched release
   for [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
 
-[unreleased]: https://github.com/MrLightspeed/untangle/compare/v0.2.0...HEAD
+[unreleased]: https://github.com/MrLightspeed/untangle/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/MrLightspeed/untangle/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MrLightspeed/untangle/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/MrLightspeed/untangle/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/MrLightspeed/untangle/releases/tag/v0.1.0
