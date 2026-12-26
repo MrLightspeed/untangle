@@ -11,15 +11,15 @@ python <skill-directory>/scripts/render_map.py <run-directory>/evidence.json --o
 ```
 
 Use a fresh output directory for the final render, preserving the initial map.
-The renderer emits `untangle.html`, `comparison.svg`, and `map.json`. When knots
-include source comparisons, the SVG explains those changes; the HTML retains
-every explanation and the feature/file wiring as context. Without comparisons,
-the SVG remains a wiring overview. It refuses to replace existing outputs unless
-`--overwrite` is explicitly supplied. Verify the exact directory and those
-task-owned files before using that option. The renderer records the targets
-before drawing and checks for changes again during publication. If a conflicting
-writer changes a target, inspect the diagnostic and any retained copies before
-retrying. Use a fresh directory for each run to avoid competing writers.
+The renderer emits `untangle.html`, `comparison.svg`, and `map.json`. Comparable
+counts and changed calls can appear above the wiring in both views. The HTML
+keeps every source explanation and the full map. The renderer refuses to replace
+existing outputs unless `--overwrite` is explicitly supplied. Verify the exact
+directory and those task-owned files before using that option. The renderer
+records the targets before drawing and checks for changes again during
+publication. If a conflicting writer changes a target, inspect the diagnostic
+and any retained copies before retrying. Use a fresh directory for each run to
+avoid competing writers.
 
 The renderer requires Python 3.13 or newer with its standard library, no
 installs or network. Hard-link support is optional; filesystems without it use
@@ -303,20 +303,69 @@ supplied in the manifest. Changing the selection can change those counts even if
 the code stayed the same. A shared path can still contain a changed decision.
 Use the matched excerpts to explain it.
 
+For a direct call that now goes through a helper, trace the same caller and
+destination with two steps before and three after. Reverse the pair if the
+caller now reaches the destination directly. Both views compare the largest
+group with one shared helper. The diagrams keep the same destinations in the
+same order and show at most five. The complete list remains under **Function
+paths**.
+
+The renderer pairs a route only when the feature, file, caller and destination
+match exactly once per snapshot. It groups paths by caller and helper
+declaration within each snapshot. When a destination name refers to different
+declaration lines in the same group, the renderer leaves those paths in the
+detailed view. A direct target is a function the caller invokes in the displayed
+paths. A smaller count there says nothing about total calls, elapsed time or
+work done elsewhere.
+
+## Compare measured counts
+
+For a measured refactor, add an optional top-level `measures` array. Use one to
+three pairs of nonnegative integer counts from the observed snapshots. Each pair
+uses its own scale, starting at zero. Include the unit and scope in the label.
+Record how you obtained the numbers in `method`. For example, a helper can
+shorten one function while leaving the file just as long.
+
+```json
+{
+  "measures": [
+    {
+      "label": "Checkout lines",
+      "before": 80,
+      "after": 20,
+      "method": "Inclusive source span of checkout in each revision."
+    },
+    {
+      "label": "File lines",
+      "before": 900,
+      "after": 900,
+      "method": "All lines of the order module, including helpers."
+    }
+  ]
+}
+```
+
+Use distinct labels up to 40 characters, a method up to 200 characters and
+counts up to 999,999,999. Keep the measurement method and scope identical for
+both snapshots. Omit the field when either observation is missing. The renderer
+checks the structure. It does not recompute the values or infer an improvement
+from their direction. Older renderers that reject unknown fields need an update
+before reading a manifest with `measures`.
+
 ## Explain what changed
 
-Use the full before/after feature/file wiring overview to show the scope. The
-static SVG can lead with a fixed route that drops intermediate owners between
-the same endpoint files. The interactive HTML starts with the wiring overview.
-Keep stable feature colors and file positions, mark affected files with numbered
-knots, and distinguish routes present in only one snapshot. Dashed routes in the
-supplied renderer contain connections present in that snapshot only. A grouped
-route may also contain retained connections; its count and the exact inventory
-show the full membership. Keep unchanged routes visible so the reader can judge
-the scope of the change.
+When all feature/file pairs match, the HTML leads with the available comparison
+and folds the full diagram under **Full wiring diagram**. Search or select a
+feature to open that diagram. Choose a numbered change to reach its excerpts.
+The static SVG can also lead with a fixed route that removes intermediate owners
+between the same endpoint files. When the wiring stays the same and no call pair
+or direct route explains the change, the SVG shows the first ranked source
+comparison above the map.
 
-Follow the wiring overview with the explanation for each numbered knot. Link
-each close-up path or code excerpt to the knot it explains.
+Keep feature colors and file positions stable. Mark affected files with numbered
+knots. Dashed routes include connections present in only one snapshot. A grouped
+route can also contain retained connections. Inspect its count and the inventory
+for exact membership. Keep all routes available for context.
 
 For each changed knot, add a `comparison` object alongside its existing fields.
 Record the observed responsibility change and source excerpts from both
@@ -429,14 +478,15 @@ scroll within diagrams to inspect both panels.
 
 ## Visual truth and scaling
 
-Feature wire colors are categorical and remain stable between snapshots. The
-close-up data-flow arrows use the same neutral color before and after. Green
-belongs to the supplied fixed-knot status, not to a claim that a wire is
-correct. Fixed status requires an observed after snapshot, a passing build, and
-passing tests or the documented absence of tests described above. The renderer
-checks those records but does not execute the commands or prove that the
-structural cause was removed. Keep the source explanation and actual check
-results beside the status.
+Feature wire colors stay stable between snapshots. The call comparison uses
+orange for the before caller, teal for the after caller and muted arrows for
+calls from a helper. The paired bars use the same before and after colors. The
+data-flow arrows between files stay neutral. Green knot badges indicate the
+supplied fixed status. Fixed status requires an observed after snapshot, a
+passing build, and passing tests or the documented absence of tests described
+above. The renderer checks those records but does not execute the commands or
+prove that the structural cause was removed. Keep the source explanation and
+actual check results beside the status.
 
 Use consistent feature colors independently of severity. Red numbered badges
 mean unresolved knots; a resolved badge must remain identifiable. Before and

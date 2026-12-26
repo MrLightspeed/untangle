@@ -379,6 +379,14 @@ const distinct = view();
 controls['map-search'].value = 'audit';
 controls['map-search'].input();
 const hiddenTraces = view();
+const contextOpen = controls['wiring-context'].open;
+controls['map-search'].value = 'no-such-path';
+toggle.checked = false;
+controls['map-search'].input();
+const jumpHidden = controls['focus-traces'].hidden;
+controls['map-search'].value = 'audit';
+toggle.checked = true;
+controls['map-search'].input();
 const matches = {
   files: files.filter(row => !row.hidden).map(row => row.dataset.filePath),
   wires: panels.map(panel => panel.querySelectorAll('.diagram-wire')
@@ -390,8 +398,12 @@ const search = view();
 toggle.checked = true;
 toggle.change();
 controls.reset.click();
-console.log(JSON.stringify({distinct, hiddenTraces, matches, search, reset: view()}));
+console.log(JSON.stringify({distinct, hiddenTraces, matches, search, reset: view(), contextOpen, jumpHidden,
+  jumpRestored: !controls['focus-traces'].hidden}));
 """)
+        self.assertTrue(result["contextOpen"])
+        self.assertTrue(result["jumpHidden"])
+        self.assertTrue(result["jumpRestored"])
         self.assertEqual(result["distinct"], [["before0", "after0"], 4, False, True, True])
         self.assertEqual(result["hiddenTraces"], [[], 2, False, False, True])
         self.assertEqual(result["matches"]["files"], ["source/orders.py"] * 2)

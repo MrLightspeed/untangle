@@ -7,6 +7,7 @@ import textwrap
 from collections import defaultdict
 from typing import Any
 
+from .focus import build_focus, prepend_focus
 from .layout import (
     FEATURE_COLORS, _comparison_knots, _escape, _feature_indices, _file_label,
     _function_traces, _path_location, _path_nodes, _positions, _svg_text, _truncate, _union_groups,
@@ -408,8 +409,9 @@ def _embed_route(knot: dict[str, Any], path_id: str, y: float) -> tuple[str, flo
 
 
 def render_svg(data: dict[str, Any]) -> str:
-    """Keep the original wiring or comparison at full scale above optional call paths."""
-    diagram = _main_diagram(data)
+    """Lead with comparable changes and retain the complete wiring and call paths."""
+    focus = build_focus(data)
+    diagram = prepend_focus(data, _main_diagram(data, summarize=not focus.route), focus)
     counts, rows = _function_traces(data)
     if not rows:
         return diagram
@@ -453,7 +455,22 @@ def render_svg(data: dict[str, Any]) -> str:
     return "\n".join([*parts, "</svg>"])
 
 
-def _main_diagram(data: dict[str, Any]) -> str:
+def _source_preview(knot: dict[str, Any]) -> tuple[list[str], int]:
+    """Show an inline change without fabricating a call in the earlier snapshot."""
+    title = f'#{knot["id"]} · {knot["title"]}'
+    parts = ['<g class="source-preview">', _svg_text(48, 46, _truncate(title, 78), 28, "#f2f6fb", "700")]
+    bottom = 0
+    for phase, x, color in (("before", 48, "#ffb17e"), ("after", 808, "#54ddbf")):
+        label = "BEFORE" if phase == "before" else f'AFTER / {knot["status"]}'
+        parts.append(_svg_text(x, 92, label, 19, color, "700"))
+        lines, y = _wrapped_svg(x, 128, knot["comparison"][phase]["summary"], width=60, size=20)
+        parts.extend(lines)
+        bottom = max(bottom, int(y))
+    parts.append("</g>")
+    return parts, bottom + 18
+
+
+def _main_diagram(data: dict[str, Any], *, summarize: bool) -> str:
     """Explain supplied source changes, falling back to the wiring map for legacy evidence."""
     comparisons = _comparison_knots(data)
     if not comparisons:
@@ -485,6 +502,13 @@ def _main_diagram(data: dict[str, Any]) -> str:
         parts.append(route)
         parts.append(_svg_text(48, bottom + 12, "FULL FEATURE / FILE WIRING", 20, "#dce6f2", "700"))
         overview_top = int(bottom + 34)
+    elif summarize:
+        before, after = ({(e["feature"], e["file"]) for e in data[phase]["edges"]}
+                         for phase in ("before", "after"))
+        if before == after:
+            preview, overview_top = _source_preview(displayed[0])
+            parts.extend(preview)
+    if overview_top:
         overview = overview.replace('<svg ', f'<svg y="{overview_top}" ', 1)
     parts.extend([overview, _svg_text(48, overview_top + 805, "WHAT WAS UNTIED", 26, "#f2f6fb", "700")])
     parts.append(_svg_text(48, overview_top + 840, _wiring_delta(data), 21, "#bbcbdc"))

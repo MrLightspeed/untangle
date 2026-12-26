@@ -24,6 +24,8 @@ MAX_KNOTS = 250
 MAX_FILES = 2_000
 MAX_EDGES = 4_000
 MAX_FUNCTION_PATHS = 18
+MAX_MEASURES = 3
+MAX_COUNT = 999_999_999
 MAX_EVIDENCE_PER_EDGE = 40
 MAX_LOCATIONS_PER_KNOT = 100
 MAX_VERIFICATIONS_PER_KNOT = 100
@@ -299,8 +301,31 @@ def _validate_comparison(raw: Any, where: str, before: dict[str, Any], after: di
     return result
 
 
+def _measures(raw: Any) -> list[dict[str, Any]]:
+    result = []
+    labels = set()
+    for index, value in enumerate(_items(raw, "measures", MAX_MEASURES, 1)):
+        where = f"measures[{index}]"
+        item = _object(value, where, {"label", "method", "before", "after"})
+        label = _string(item["label"], f"{where}.label", 40)
+        key = " ".join(label.casefold().split())
+        if key in labels:
+            raise InputError(f"{where}.label must be distinct within measures")
+        labels.add(key)
+        method = _string(item["method"], f"{where}.method", 200)
+        for phase in ("before", "after"):
+            count = item[phase]
+            if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= MAX_COUNT:
+                raise InputError(f"{where}.{phase} must be an integer from 0 to {MAX_COUNT}")
+        result.append({"label": label, "before": item["before"], "after": item["after"], "method": method})
+    return result
+
+
 def validate_manifest(raw: Any) -> dict[str, Any]:
-    top = _object(raw, "manifest", {"schema_version", "title", "scope", "features", "knots", "before", "after"})
+    fields = {"schema_version", "title", "scope", "features", "knots", "before", "after"}
+    if isinstance(raw, dict) and "measures" in raw:
+        fields.add("measures")
+    top = _object(raw, "manifest", fields)
     version = top["schema_version"]
     if isinstance(version, bool) or version != 1 or not isinstance(version, int):
         raise InputError("schema_version must be the integer 1")
@@ -324,6 +349,8 @@ def validate_manifest(raw: Any) -> dict[str, Any]:
     before = _validate_snapshot(top["before"], "before", feature_ids)
     after = None if top["after"] is None else _validate_snapshot(top["after"], "after", feature_ids)
 
+    if "measures" in top and after is None:
+        raise InputError("measures require an observed after snapshot")
     raw_knots = _items(top["knots"], "knots", MAX_KNOTS)
     knots: list[dict[str, Any]] = []
     knot_ids: set[int] = set()
@@ -413,6 +440,7 @@ def validate_manifest(raw: Any) -> dict[str, Any]:
         "knots": knots,
         "before": before,
         "after": after,
+        **({"measures": _measures(top["measures"])} if "measures" in top else {}),
     }
 
 

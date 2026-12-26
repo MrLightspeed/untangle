@@ -14,6 +14,7 @@ export const expectedSkillFiles = Object.freeze(
     "scripts/render_map.py",
     "scripts/untangle_renderer/__init__.py",
     "scripts/untangle_renderer/contracts.py",
+    "scripts/untangle_renderer/focus.py",
     "scripts/untangle_renderer/html.py",
     "scripts/untangle_renderer/layout.py",
     "scripts/untangle_renderer/manifest.py",
